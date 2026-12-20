@@ -1,0 +1,7 @@
+#!/bin/sh
+# Claude Code falso: grava os argumentos e a entrada e responde no formato stream-json.
+D="${NITIDO_TESTE_PASTA:?}"
+printf '%s\n' "$@" > "$D/claude-args.txt"
+cat > "$D/claude-entrada.jsonl"
+echo '{"type":"system","subtype":"init"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"{\"ajustes\":{\"stab\":true,\"stab_passes\":2},\"explicacao\":\"Estabilizei a câmera.\"}"}'

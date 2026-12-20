@@ -1,0 +1,9 @@
+#!/bin/sh
+# Codex falso: grava os argumentos e a entrada e escreve a resposta no arquivo pedido com -o.
+D="${NITIDO_TESTE_PASTA:?}"
+printf '%s\n' "$@" > "$D/codex-args.txt"
+cat > "$D/codex-entrada.txt"
+OUT=""; PREV=""
+for a in "$@"; do [ "$PREV" = "-o" ] && OUT="$a"; [ "$PREV" = "-i" ] && cp "$a" "$D/"; PREV="$a"; done
+echo "trabalhando..."
+printf '{"ajustes":{"interp":true,"slow":4},"explicacao":"Deixei em câmera lenta 4x."}' > "$OUT"

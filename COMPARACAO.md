@@ -2,12 +2,13 @@
 
 A comparação usa só o que foi possível ler do instalador original (versão 6.1.3 para Windows), sem executá-lo: a lista de arquivos e o código do próprio instalador (veja `MECHANICS.md`). O conteúdo dos arquivos está cifrado. Por isso as colunas do original dizem **o que existe**, não **como funciona** nem **com que qualidade**.
 
-| Recurso | Original (pelo índice do instalador) | Nítido 1.1 |
+| Recurso | Original (pelo índice do instalador) | Nítido 1.2 |
 | --- | --- | --- |
 | Sistemas | Só Windows 64 bits (este instalador) | Mac (Apple Silicon), Windows 10/11 64 bits, Linux 64 bits |
 | Conta e internet | Tem `login.exe` e `cloudprocessing.dll`: entra com conta e processa na nuvem | Sem conta. Tudo no computador, nada sai dele |
 | Modelos de IA | 70 arquivos de descrição em 34 famílias: ampliação, desentrelaçamento, interpolação, estabilização, HDR, borrão e detalhe | 2 de ampliação embutidos (realista e animação, Real-ESRGAN) e 1 de interpolação (RIFE 4.22) |
 | Adicionar IAs | Baixa os modelos do próprio fabricante | **Adicionar IA…**: qualquer IA de ampliação ou limpeza em ONNX (fp32), de 1× a 8×. O Nítido testa o arquivo, descobre a escala, a faixa de valores e o tamanho exigido |
+| Ajuste por pedido em texto | Não aparece no índice | **Assistente de IA**: Claude, Codex (pelas assinaturas), APIs da Anthropic, OpenAI, Gemini e OpenRouter, Ollama local ou outro compatível. Olha 3 quadros e muda os ajustes; dá para desfazer |
 | Desentrelaçar | Famílias de IA próprias | Filtros bwdif e, para telecine, fieldmatch, yadif e decimate |
 | Câmera lenta e fps | Famílias de IA próprias | RIFE, mistura ou repetição de quadros. Até 16×, troca de quadros repetidos |
 | Estabilização | IA de pose da câmera | Medição de movimento por blocos, suavização e corte ou quadro inteiro (método próprio) |
@@ -36,5 +37,6 @@ O código é o mesmo. Muda só o que depende do sistema:
 | H.264 e H.265 rápidos | Codificador da placa (VideoToolbox) | x264 e x265 | x264 e x265 |
 | FFmpeg | Homebrew ou dentro do app | Pasta `ferramentas` (vem junto) | Pasta `ferramentas` (vem junto) |
 | Preferências e IAs adicionadas | `~/Library/Application Support/Nitido` | `%APPDATA%\Nitido` | `~/.config/nitido` |
+| Cofre das chaves do assistente | Chaves (Keychain) | Gerenciador de Credenciais | Secret Service (GNOME Chaves, KWallet) |
 | Atalhos | ⌘O, ⌘P, ⌘E | Ctrl+O, Ctrl+P, Ctrl+E | Ctrl+O, Ctrl+P, Ctrl+E |
 | Pacote | `Nítido.app` | Instalador `.exe` e `.zip` portátil | AppImage e `.tar.gz` |

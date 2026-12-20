@@ -346,6 +346,72 @@
    "group": "exportação Windows e Linux",
    "value": "medium",
    "estimated": true
+  },
+  {
+   "name": "quadros enviados",
+   "group": "assistente de IA",
+   "value": 3,
+   "estimated": true
+  },
+  {
+   "name": "largura máxima dos quadros",
+   "group": "assistente de IA",
+   "value": 768,
+   "estimated": true,
+   "unit": "px"
+  },
+  {
+   "name": "posição dos quadros",
+   "group": "assistente de IA",
+   "value": "15%, 50%, 80%",
+   "estimated": true
+  },
+  {
+   "name": "tempo máximo nas APIs",
+   "group": "assistente de IA",
+   "value": 180,
+   "estimated": true,
+   "unit": "s"
+  },
+  {
+   "name": "tempo máximo no Claude Code",
+   "group": "assistente de IA",
+   "value": 240,
+   "estimated": true,
+   "unit": "s"
+  },
+  {
+   "name": "tempo máximo no Codex",
+   "group": "assistente de IA",
+   "value": 300,
+   "estimated": true,
+   "unit": "s"
+  },
+  {
+   "name": "max_tokens na API da Anthropic",
+   "group": "assistente de IA",
+   "value": 2048,
+   "estimated": true
+  },
+  {
+   "name": "corte máximo aceito",
+   "group": "assistente de IA",
+   "value": 0.45,
+   "estimated": true,
+   "unit": "fração"
+  },
+  {
+   "name": "passadas de estabilização",
+   "group": "assistente de IA",
+   "value": "1 a 5",
+   "estimated": true
+  },
+  {
+   "name": "pico HDR aceito",
+   "group": "assistente de IA",
+   "value": "400 a 4000",
+   "estimated": true,
+   "unit": "nits"
   }
  ]
 }

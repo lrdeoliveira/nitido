@@ -74,6 +74,23 @@ enum Msg {
     Sample(Result<PathBuf, String>),
     /// IA adicionada (`true` quando era para a segunda passada).
     AiAdded(bool, Result<crate::extra::Added, String>),
+    /// Resposta do assistente para o vídeo `id`, com os ajustes de antes do pedido.
+    Assistant(u64, Settings, Result<crate::assistente::Reply, String>),
+    Models(Result<Vec<String>, String>),
+}
+
+/// Estado do assistente de ajuste na janela.
+#[derive(Default)]
+struct Helper {
+    show: bool,
+    wish: String,
+    busy: Option<u64>,
+    /// Última explicação e os ajustes de antes, para desfazer.
+    last: Option<(u64, String, Settings)>,
+    models: Vec<String>,
+    fetching: bool,
+    key: String,
+    note: Option<(String, bool)>,
 }
 
 #[derive(Default)]
@@ -113,6 +130,7 @@ pub struct App {
     show_prefs: bool,
     show_credits: bool,
     adding_ai: bool,
+    helper: Helper,
     naming: Option<String>,
     closing: bool,
     temp: PathBuf,
@@ -209,6 +227,7 @@ impl App {
             show_prefs: false,
             show_credits: false,
             adding_ai: false,
+            helper: Helper::default(),
             naming: None,
             closing: false,
             temp,
@@ -298,6 +317,41 @@ impl App {
         });
     }
 
+    /// Manda o vídeo atual e o pedido ao provedor escolhido. Só acontece com o clique da pessoa.
+    fn ask_assistant(&mut self, ctx: &egui::Context) {
+        let cfg = self.prefs.assistant.clone();
+        if let Err(e) = cfg.ready() {
+            self.helper.show = true;
+            self.say(e, true);
+            return;
+        }
+        let Some(m) = self.current() else { return };
+        if self.helper.busy.is_some() {
+            return;
+        }
+        let (id, path, info, s) = (m.id, m.path.clone(), m.info.clone(), m.s.clone());
+        let text = crate::assistente::user_prompt(&info, m.health.as_ref(), &s, &self.helper.wish, &crate::extra::list());
+        self.helper.busy = Some(id);
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let r = crate::assistente::frames(&path, &info).and_then(|f| crate::assistente::ask(&cfg, &f, &text)).and_then(|t| crate::assistente::apply(&s, &t));
+            let _ = tx.send(Msg::Assistant(id, s, r));
+            ctx.request_repaint();
+        });
+    }
+
+    fn fetch_models(&mut self, ctx: &egui::Context) {
+        if self.helper.fetching {
+            return;
+        }
+        self.helper.fetching = true;
+        let (cfg, tx, ctx) = (self.prefs.assistant.clone(), self.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Models(crate::assistente::models(&cfg)));
+            ctx.request_repaint();
+        });
+    }
+
     fn say(&mut self, text: impl Into<String>, bad: bool) {
         self.toast = Some((text.into(), bad, Instant::now()));
     }
@@ -365,6 +419,41 @@ impl App {
                             self.say(format!("IA adicionada: {}", a.label()), false);
                         }
                         Err(e) => self.say(e, true),
+                    }
+                }
+                Msg::Assistant(id, before, r) => {
+                    self.helper.busy = None;
+                    match r {
+                        Ok(reply) => {
+                            let who = self.prefs.assistant.provider.short();
+                            let note = if reply.changed.is_empty() {
+                                format!("{who} achou que os ajustes atuais já servem. {}", reply.explanation)
+                            } else {
+                                reply.explanation.clone()
+                            };
+                            if let Some(m) = self.media.iter_mut().find(|m| m.id == id) {
+                                m.s = reply.settings;
+                                m.preset = String::new();
+                                self.helper.last = Some((id, note, before));
+                            }
+                            if !reply.ignored.is_empty() {
+                                self.say(format!("Ajustes aplicados. Ignorei o que não existe no Nítido: {}", reply.ignored.join(", ")), false);
+                            }
+                        }
+                        Err(e) => self.say(e, true),
+                    }
+                }
+                Msg::Models(r) => {
+                    self.helper.fetching = false;
+                    match r {
+                        Ok(list) => {
+                            if self.prefs.assistant.model.trim().is_empty() {
+                                self.prefs.assistant.model = list[0].clone();
+                            }
+                            self.helper.note = Some((format!("{} modelos encontrados. A chave funciona.", list.len()), false));
+                            self.helper.models = list;
+                        }
+                        Err(e) => self.helper.note = Some((e, true)),
                     }
                 }
                 Msg::Sample(Err(e)) => {
@@ -1103,6 +1192,7 @@ impl App {
             area.show(ui, |ui| {
                 ui.set_width(ui.available_width() - 8.0);
                 self.presets(ui, &mut s);
+                self.assistant_card(ui, &mut s);
                 let m = self.current();
                 let auto = m.map_or(Tune::default(), |m| m.auto);
                 add = panels(ui, &mut s, m.map(|m| &m.info), &auto, m.is_some_and(|m| m.analyzed));
@@ -1163,6 +1253,60 @@ impl App {
                     self.say("Ajustes copiados para todos os vídeos", false);
                 }
             });
+        }
+    }
+
+    /// Cartão do assistente: a pessoa escreve o que quer e a IA escolhida devolve os ajustes.
+    fn assistant_card(&mut self, ui: &mut Ui, s: &mut Settings) {
+        let ctx = ui.ctx().clone();
+        let p = self.prefs.assistant.provider;
+        let id = self.current().map(|m| m.id);
+        let mut ask = false;
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(heading("Assistente de IA")).on_hover_text("Uma IA olha três quadros do vídeo e escolhe os ajustes pelo seu pedido.");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.small_button("Configurar").clicked() {
+                        self.helper.show = true;
+                    }
+                    if p != crate::assistente::Provider::Nenhum {
+                        ui.label(RichText::new(p.short()).size(11.5).color(if p.cost().paid { ACCENT } else { GOOD }));
+                    }
+                });
+            });
+            if p == crate::assistente::Provider::Nenhum {
+                ui.label(muted("Escolha o Claude, o Codex ou outra IA para ajustar o vídeo pelo que você pedir."));
+                if ui.button("Escolher a IA…").clicked() {
+                    self.helper.show = true;
+                }
+                return;
+            }
+            ui.add(egui::TextEdit::multiline(&mut self.helper.wish).desired_rows(2).desired_width(f32::INFINITY).hint_text("Ex.: tire o ruído sem perder a pele e deixe em 4K"));
+            let busy = self.helper.busy.is_some();
+            ui.horizontal(|ui| {
+                let label = if busy { format!("{} está olhando o vídeo…", p.short()) } else { format!("Ajustar com {}", p.short()) };
+                ask = primary(ui, &label, vec2(196.0, 30.0), id.is_some() && !busy).clicked();
+                if busy {
+                    ui.spinner();
+                }
+                if let Some((who, _, before)) = &self.helper.last {
+                    if Some(*who) == id && !busy && ui.button("Desfazer").on_hover_text("Volta aos ajustes de antes do pedido.").clicked() {
+                        *s = before.clone();
+                        self.helper.last = None;
+                    }
+                }
+            });
+            if id.is_none() {
+                ui.label(muted("Abra um vídeo para pedir ajustes."));
+            }
+            if let Some((who, note, _)) = &self.helper.last {
+                if Some(*who) == id && !note.is_empty() {
+                    ui.label(RichText::new(note).size(12.0).color(TEXT));
+                }
+            }
+        });
+        if ask {
+            self.ask_assistant(&ctx);
         }
     }
 
@@ -1295,9 +1439,14 @@ impl App {
                         });
                     });
                 }
-                if ui.button("Adicionar IA…").clicked() {
-                    add_now = true;
-                }
+                ui.horizontal(|ui| {
+                    if ui.button("Adicionar IA…").clicked() {
+                        add_now = true;
+                    }
+                    if ui.button("Assistente de IA…").on_hover_text("Claude, Codex e outras IAs que escolhem os ajustes pelo seu pedido.").clicked() {
+                        self.helper.show = true;
+                    }
+                });
                 ui.label(muted("Use só IAs que você tem o direito de usar."));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
@@ -1322,6 +1471,9 @@ impl App {
                     self.prefs.save();
                 }
             }
+        }
+        if self.helper.show {
+            self.assistant_dialog(ctx);
         }
         if self.show_credits {
             let r = dialog(Id::unique("creditos")).show(ctx, |ui| {
@@ -1406,8 +1558,116 @@ impl App {
         }
     }
 
+    fn assistant_dialog(&mut self, ctx: &egui::Context) {
+        use crate::assistente::{self as a, Provider};
+        let mut fetch = false;
+        let r = dialog(Id::unique("assistente")).show(ctx, |ui| {
+            ui.set_width(480.0);
+            ui.label(RichText::new("Assistente de IA").font(FontId::new(18.0, bold())));
+            ui.label(muted("Você escreve o que quer e a IA escolhida olha o vídeo e muda os ajustes. Você pode desfazer."));
+            ui.add_space(6.0);
+            let cfg = &mut self.prefs.assistant;
+            let before = cfg.provider;
+            egui::ComboBox::from_label("Provedor").width(300.0).selected_text(cfg.provider.label()).show_ui(ui, |ui| {
+                for p in Provider::ALL {
+                    ui.selectable_value(&mut cfg.provider, *p, p.label());
+                }
+            });
+            if cfg.provider != before {
+                cfg.model.clear();
+                cfg.url.clear();
+                self.helper.models.clear();
+                self.helper.note = None;
+                self.helper.key.clear();
+            }
+            let p = cfg.provider;
+            let cost = p.cost();
+            let color = if cost.paid { ACCENT } else { GOOD };
+            ui.label(RichText::new(cost.text).size(12.0).color(color));
+            if p == Provider::Nenhum {
+                return primary(ui, "Pronto", vec2(90.0, 30.0), true).clicked();
+            }
+            ui.add_space(4.0);
+            if p.is_cli() {
+                match a::cli_path(p) {
+                    Some(f) => ui.label(RichText::new(format!("Encontrado: {}", f.display())).size(11.5).color(GOOD)),
+                    None => ui.label(RichText::new(if p == Provider::ClaudeCode {
+                        "Não encontrei o Claude Code. Instale pelo site da Anthropic e entre na sua conta uma vez no Terminal."
+                    } else {
+                        "Não encontrei o Codex. Instale pelo site da OpenAI e entre na sua conta uma vez no Terminal."
+                    }).size(11.5).color(BAD)),
+                };
+            }
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Modelo").size(12.5));
+                let hint = if p.is_cli() { "o padrão da sua conta" } else if p == Provider::Anthropic { "ex.: claude-opus-5-5" } else { "escolha na lista" };
+                ui.add(egui::TextEdit::singleline(&mut cfg.model).desired_width(220.0).hint_text(hint));
+                if !p.is_cli() && ui.add_enabled(!self.helper.fetching, egui::Button::new("Buscar modelos")).on_hover_text("Lista os modelos da sua conta. Não gasta crédito.").clicked() {
+                    fetch = true;
+                }
+            });
+            if !self.helper.models.is_empty() {
+                egui::ComboBox::from_id_salt("modelos").width(300.0).selected_text("Escolher da lista").show_ui(ui, |ui| {
+                    for m in &self.helper.models {
+                        if ui.selectable_label(cfg.model == *m, m).clicked() {
+                            cfg.model = m.clone();
+                        }
+                    }
+                });
+            }
+            if !p.is_cli() {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Endereço").size(12.5));
+                    ui.add(egui::TextEdit::singleline(&mut cfg.url).desired_width(300.0).hint_text(if p == Provider::Compativel { "https://…/v1" } else { p.default_url() }));
+                });
+            }
+            if p.needs_key() {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Chave da API").size(12.5));
+                    ui.add(egui::TextEdit::singleline(&mut self.helper.key).password(true).desired_width(200.0).hint_text("cole aqui"));
+                    if ui.add_enabled(!self.helper.key.trim().is_empty(), egui::Button::new("Guardar")).clicked() {
+                        self.helper.note = Some(match a::save_key(p, &self.helper.key) {
+                            Ok(()) => ("Chave guardada no cofre de senhas do sistema.".into(), false),
+                            Err(e) => (e, true),
+                        });
+                        self.helper.key.clear();
+                    }
+                });
+                ui.horizontal(|ui| {
+                    match a::key_source(p) {
+                        Some(w) => ui.label(RichText::new(format!("Chave {w}.")).size(11.5).color(GOOD)),
+                        None => ui.label(RichText::new("Nenhuma chave ainda.").size(11.5).color(MUTED)),
+                    };
+                    if ui.small_button("Apagar chave").clicked() {
+                        self.helper.note = Some(match a::delete_key(p) {
+                            Ok(()) => ("Chave apagada.".into(), false),
+                            Err(e) => (e, true),
+                        });
+                    }
+                });
+            }
+            if let Some((t, bad)) = &self.helper.note {
+                ui.label(RichText::new(t).size(11.5).color(if *bad { BAD } else { GOOD }));
+            }
+            ui.add_space(6.0);
+            ui.label(muted("O que é enviado: 3 quadros reduzidos do vídeo, os dados técnicos e o seu pedido, só quando você clica em Ajustar. Se o provedor falhar, o Nítido avisa e não troca por outro."));
+            ui.add_space(4.0);
+            primary(ui, "Pronto", vec2(90.0, 30.0), true).clicked()
+        });
+        if fetch {
+            self.fetch_models(ctx);
+        }
+        if r.inner || r.should_close() {
+            self.helper.show = false;
+            self.helper.key.clear();
+            if !self.test {
+                self.prefs.save();
+            }
+        }
+    }
+
     fn keys(&mut self, ctx: &egui::Context) {
-        if self.show_prefs || self.show_credits || self.naming.is_some() || self.closing {
+        if self.show_prefs || self.show_credits || self.helper.show || self.naming.is_some() || self.closing {
             return;
         }
         let (open, preview, export) = ctx.input_mut(|i| {
@@ -1514,6 +1774,21 @@ impl App {
             "preferencias" => self.show_prefs = true,
             "rolar" => self.roll = v.parse().ok(),
             "creditos" => self.show_credits = true,
+            "assistente" => {
+                if let Ok(p) = serde_json::from_value(serde_json::Value::String(v.into())) {
+                    self.prefs.assistant.provider = p;
+                }
+            }
+            "assistente_tela" => self.helper.show = true,
+            "pedido" => {
+                self.helper.wish = v.into();
+                self.ask_assistant(ctx);
+            }
+            "esperar_ia" => {
+                if self.helper.busy.is_some() {
+                    self.script.insert(0, step);
+                }
+            }
             "altura" => ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(1440.0, v.parse().unwrap_or(900.0)))),
             "preset" => {
                 if let (Some(m), Some(p)) = (self.current_mut(), built_in().get(v.parse::<usize>().unwrap_or(0))) {
@@ -1581,7 +1856,7 @@ impl eframe::App for App {
         if self.shot.is_some() {
             self.run_script(&ctx);
             // Depois do último passo, espera as animações assentarem.
-            let ready = self.last_step.elapsed() > Duration::from_millis(700) && self.importing == 0 && self.script.is_empty() && self.rendering.is_none() && (self.media.is_empty() || self.after.is_some() && (self.player.is_some() || !self.still_busy));
+            let ready = self.last_step.elapsed() > Duration::from_millis(700) && self.importing == 0 && self.script.is_empty() && self.rendering.is_none() && self.helper.busy.is_none() && (self.media.is_empty() || self.after.is_some() && (self.player.is_some() || !self.still_busy));
             let late = self.born.elapsed() > Duration::from_secs(90);
             let (file, n, sent) = self.shot.as_mut().unwrap();
             *n += 1;

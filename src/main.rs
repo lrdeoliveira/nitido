@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod ai;
 mod app;
+mod assistente;
 mod effects;
 mod extra;
 mod ffmpeg;
@@ -88,6 +89,17 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    if let [cmd, file, wish @ ..] = &args[..] {
+        if cmd == "--ajustar" {
+            match adjust(std::path::Path::new(file), &wish.join(" ")) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+    }
     if args.first().is_some_and(|x| x == "--export") {
         if let Err(e) = export(&args[1..]) {
             eprintln!("{e}");
@@ -127,6 +139,25 @@ fn main() -> eframe::Result {
         }
     }
     result
+}
+
+/// `--ajustar vídeo "pedido"`: pede os ajustes ao provedor escolhido nas preferências e mostra o resultado.
+fn adjust(file: &std::path::Path, wish: &str) -> Result<(), String> {
+    let prefs = settings::Prefs::load();
+    let cfg = &prefs.assistant;
+    cfg.ready()?;
+    let info = ffmpeg::probe(file, &[])?;
+    let frames = assistente::frames(file, &info)?;
+    let text = assistente::user_prompt(&info, None, &prefs.last, wish, &extra::list());
+    println!("Perguntando a {} ({} quadros)…", cfg.provider.label(), frames.len());
+    let reply = assistente::apply(&prefs.last, &assistente::ask(cfg, &frames, &text)?)?;
+    println!("Explicação: {}", reply.explanation);
+    println!("Mudou: {}", if reply.changed.is_empty() { "nada".into() } else { reply.changed.join(", ") });
+    if !reply.ignored.is_empty() {
+        println!("Ignorado: {}", reply.ignored.join(", "));
+    }
+    println!("{}", serde_json::to_string(&reply.settings).map_err(|e| e.to_string())?);
+    Ok(())
 }
 
 fn options(quiet: bool, renderer: eframe::Renderer) -> eframe::NativeOptions {

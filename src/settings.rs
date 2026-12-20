@@ -337,10 +337,12 @@ pub struct Prefs {
     pub open_when_done: bool,
     pub user: Vec<Preset>,
     pub last: Settings,
+    /// Provedor de IA do assistente de ajuste (as chaves ficam no cofre do sistema, nunca aqui).
+    pub assistant: crate::assistente::Config,
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { out_dir: None, suffix: "_nitido".into(), use_gpu: true, preview_secs: 3.0, auto_still: true, sound: true, open_when_done: false, user: vec![], last: Settings::default() }
+        Prefs { out_dir: None, suffix: "_nitido".into(), use_gpu: true, preview_secs: 3.0, auto_still: true, sound: true, open_when_done: false, user: vec![], last: Settings::default(), assistant: Default::default() }
     }
 }
 impl Prefs {

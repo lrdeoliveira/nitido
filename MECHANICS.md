@@ -57,6 +57,18 @@ Ordem por quadro: ler → desentrelaçar → cortar → compressão e ruído →
 - Uso: blocos de até 512 × 512 pontos com 16 de sobra, arredondados para o múltiplo exigido. O que passa da imagem repete a última linha ou coluna.
 - O arquivo é copiado para a pasta de dados com o nome `ia-<impressão FNV-1a de 64 bits>.onnx`. O mesmo arquivo não entra duas vezes.
 
+### Assistente de IA (`src/assistente.rs`; regras próprias)
+- Quadros: 3, em 15%, 50% e 80% da duração, JPEG (`-q:v 4`) com até 768 pontos de largura.
+- Pedido: instruções fixas + dados do vídeo + medição (ruído, blocos, nitidez) + lista de campos com limites + ajustes atuais + pedido da pessoa. Resposta exigida: `{"ajustes": {...}, "explicacao": "..."}`.
+- Leitura: o primeiro objeto JSON completo do texto (aceita texto antes e blocos ```json). Cada campo é testado sozinho; campo desconhecido ou de tipo errado é ignorado e listado.
+- Limites aplicados: controles 0..100 (relativo −100..100), corte 0..0,45, passadas 1..5, câmera lenta ∈ {1, 2, 4, 8, 16}, fps na lista da tela, grão 1..5, pico HDR 400..4000 nits, exposição −2..2, saturação −50..50, qualidade 0..100. IA adicionada inexistente volta para Realista.
+- Tempo máximo: 180 s nas APIs, 240 s no Claude Code, 300 s no Codex.
+- APIs: Anthropic `POST /v1/messages` (`anthropic-version: 2023-06-01`, `max_tokens` 2048). As outras usam `POST /chat/completions` com imagens em `data:image/jpeg;base64`. **Buscar modelos** usa `GET /models`.
+- Endereços padrão: Anthropic `https://api.anthropic.com/v1`, OpenAI `https://api.openai.com/v1`, Gemini `https://generativelanguage.googleapis.com/v1beta/openai`, OpenRouter `https://openrouter.ai/api/v1`, Ollama `http://localhost:11434/v1`.
+- Claude Code: `claude -p --input-format stream-json --output-format stream-json --verbose --tools "" --strict-mcp-config --restricted --no-session-persistence [--model m]`; imagens e texto numa linha JSON; lê a linha `result`.
+- Codex: `codex exec --skip-git-repo-check --sandbox read-only --ephemeral --color never -o resposta.txt [-m m] -i quadro1.jpg -i quadro2.jpg -i quadro3.jpg -- -`, pedido pela entrada padrão.
+- Os programas são procurados no PATH e em `~/.local/bin`, `~/.claude/local`, `~/.bun/bin`, `~/.npm-global/bin`, `~/.volta/bin`, `/opt/homebrew/bin`, `/usr/local/bin` e `%APPDATA%\npm`; essas pastas entram no PATH do programa (aplicativos abertos pelo Dock não herdam o PATH do terminal).
+
 ### Placa de vídeo por sistema
 - Mac: Core ML (MLProgram, processador + placa).
 - Windows: DirectML, com execução em sequência e sem reaproveitamento de memória (exigência do DirectML).
