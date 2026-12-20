@@ -1,0 +1,351 @@
+{
+ "version": 1,
+ "values": [
+  {
+   "name": "4x slow motion",
+   "group": "presets",
+   "value": true,
+   "source": "índice do instalador, posição 0x193ef1b8, lido pela função 0x4ccbd0"
+  },
+  {
+   "name": "8x super slow motion",
+   "group": "presets",
+   "value": true,
+   "source": "índice do instalador, posição 0x193ef1b8, lido pela função 0x4ccbd0"
+  },
+  {
+   "name": "Auto crop stabilization",
+   "group": "presets",
+   "value": true,
+   "source": "índice do instalador, posição 0x193ef1b8, lido pela função 0x4ccbd0"
+  },
+  {
+   "name": "Convert to 60 fps",
+   "group": "presets",
+   "value": true,
+   "source": "índice do instalador, posição 0x193ef1b8, lido pela função 0x4ccbd0"
+  },
+  {
+   "name": "Deinterlace and upscale to FHD",
+   "group": "presets",
+   "value": true,
+   "source": "índice do instalador, posição 0x193ef1b8, lido pela função 0x4ccbd0"
+  },
+  {
+   "name": "Remove noise",
+   "group": "presets",
+   "value": true,
+   "source": "índice do instalador, posição 0x193ef1b8, lido pela função 0x4ccbd0"
+  },
+  {
+   "name": "Upscale to 4K",
+   "group": "presets",
+   "value": true,
+   "source": "índice do instalador, posição 0x193ef1b8, lido pela função 0x4ccbd0"
+  },
+  {
+   "name": "Upscale to 4K and convert to 60 fps",
+   "group": "presets",
+   "value": true,
+   "source": "índice do instalador, posição 0x193ef1b8, lido pela função 0x4ccbd0"
+  },
+  {
+   "name": "Upscale to FHD",
+   "group": "presets",
+   "value": true,
+   "source": "índice do instalador, posição 0x193ef1b8, lido pela função 0x4ccbd0"
+  },
+  {
+   "name": "quantidade",
+   "group": "presets",
+   "value": 9,
+   "source": "índice do instalador, posição 0x193ef1b8, lido pela função 0x4ccbd0"
+  },
+  {
+   "name": "fonte",
+   "group": "interface",
+   "value": "Inter",
+   "source": "índice do instalador, posição 0x193ef1b8, lido pela função 0x4ccbd0"
+  },
+  {
+   "name": "preset lento",
+   "group": "câmera lenta",
+   "value": 4,
+   "unit": "×",
+   "source": "índice do instalador, posição 0x193ef1b8, lido pela função 0x4ccbd0"
+  },
+  {
+   "name": "preset superlento",
+   "group": "câmera lenta",
+   "value": 8,
+   "unit": "×",
+   "source": "índice do instalador, posição 0x193ef1b8, lido pela função 0x4ccbd0"
+  },
+  {
+   "name": "preset de taxa",
+   "group": "quadros",
+   "value": 60,
+   "unit": "fps",
+   "source": "índice do instalador, posição 0x193ef1b8, lido pela função 0x4ccbd0"
+  },
+  {
+   "name": "escala da rede",
+   "group": "ampliação",
+   "value": 4,
+   "unit": "×",
+   "source": "arquitetura aberta Real-ESRGAN x4v3"
+  },
+  {
+   "name": "sobra dos blocos",
+   "group": "ampliação",
+   "value": 16,
+   "unit": "px",
+   "estimated": true
+  },
+  {
+   "name": "bloco máximo",
+   "group": "ampliação",
+   "value": "1024x640",
+   "unit": "px",
+   "estimated": true
+  },
+  {
+   "name": "compressão",
+   "group": "controles manuais",
+   "value": 20,
+   "estimated": true
+  },
+  {
+   "name": "detalhe",
+   "group": "controles manuais",
+   "value": 50,
+   "estimated": true
+  },
+  {
+   "name": "nitidez",
+   "group": "controles manuais",
+   "value": 15,
+   "estimated": true
+  },
+  {
+   "name": "ruído",
+   "group": "controles manuais",
+   "value": 30,
+   "estimated": true
+  },
+  {
+   "name": "halos",
+   "group": "controles manuais",
+   "value": 10,
+   "estimated": true
+  },
+  {
+   "name": "serrilhado",
+   "group": "controles manuais",
+   "value": 0,
+   "estimated": true
+  },
+  {
+   "name": "recuperar",
+   "group": "controles manuais",
+   "value": 10,
+   "estimated": true
+  },
+  {
+   "name": "ganho do ruído",
+   "group": "automático",
+   "value": 9,
+   "estimated": true
+  },
+  {
+   "name": "ganho da compressão",
+   "group": "automático",
+   "value": 45,
+   "estimated": true
+  },
+  {
+   "name": "ruído máximo",
+   "group": "automático",
+   "value": 85,
+   "estimated": true
+  },
+  {
+   "name": "limite de troca de cena",
+   "group": "quadros",
+   "value": 0.12,
+   "estimated": true
+  },
+  {
+   "name": "sensibilidade de repetidos",
+   "group": "quadros",
+   "value": 10,
+   "estimated": true
+  },
+  {
+   "name": "repetidos seguidos",
+   "group": "quadros",
+   "value": 4,
+   "estimated": true
+  },
+  {
+   "name": "força padrão",
+   "group": "estabilização",
+   "value": 50,
+   "estimated": true
+  },
+  {
+   "name": "suavização mínima",
+   "group": "estabilização",
+   "value": 0.1,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "suavização máxima",
+   "group": "estabilização",
+   "value": 1.5,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "zoom máximo",
+   "group": "estabilização",
+   "value": 1.35,
+   "unit": "×",
+   "estimated": true
+  },
+  {
+   "name": "leitura do sensor",
+   "group": "estabilização",
+   "value": 0.5,
+   "unit": "quadro",
+   "estimated": true
+  },
+  {
+   "name": "obturador",
+   "group": "borrão",
+   "value": 180,
+   "unit": "graus",
+   "estimated": true
+  },
+  {
+   "name": "voltas",
+   "group": "borrão",
+   "value": 10,
+   "estimated": true
+  },
+  {
+   "name": "branco de referência",
+   "group": "HDR",
+   "value": 203,
+   "unit": "nits",
+   "source": "norma ITU-R BT.2408"
+  },
+  {
+   "name": "curva",
+   "group": "HDR",
+   "value": "PQ",
+   "source": "norma SMPTE ST 2084"
+  },
+  {
+   "name": "pico padrão",
+   "group": "HDR",
+   "value": 1000,
+   "unit": "nits",
+   "estimated": true
+  },
+  {
+   "name": "quantidade padrão",
+   "group": "grão",
+   "value": 20,
+   "estimated": true
+  },
+  {
+   "name": "tamanho padrão",
+   "group": "grão",
+   "value": 1.5,
+   "estimated": true
+  },
+  {
+   "name": "formato padrão",
+   "group": "exportação",
+   "value": "H.265",
+   "estimated": true
+  },
+  {
+   "name": "qualidade padrão",
+   "group": "exportação",
+   "value": 70,
+   "estimated": true
+  },
+  {
+   "name": "tocar ou pausar",
+   "group": "teclado",
+   "value": "espaço",
+   "estimated": true
+  },
+  {
+   "name": "começo e fim do trecho",
+   "group": "teclado",
+   "value": "I / O",
+   "estimated": true
+  },
+  {
+   "name": "tamanho do teste",
+   "group": "IAs adicionadas",
+   "value": "61x45",
+   "unit": "px",
+   "estimated": true
+  },
+  {
+   "name": "múltiplos testados",
+   "group": "IAs adicionadas",
+   "value": "1,2,4,8,16,32,64",
+   "estimated": true
+  },
+  {
+   "name": "escala máxima",
+   "group": "IAs adicionadas",
+   "value": 8,
+   "unit": "×",
+   "estimated": true
+  },
+  {
+   "name": "erro máximo aceito",
+   "group": "IAs adicionadas",
+   "value": 0.12,
+   "estimated": true
+  },
+  {
+   "name": "vantagem exigida da faixa 0 a 255",
+   "group": "IAs adicionadas",
+   "value": 0.5,
+   "estimated": true
+  },
+  {
+   "name": "bloco máximo",
+   "group": "IAs adicionadas",
+   "value": "512x512",
+   "unit": "px",
+   "estimated": true
+  },
+  {
+   "name": "diferença máxima placa × processador",
+   "group": "placa de vídeo",
+   "value": 0.01,
+   "estimated": true
+  },
+  {
+   "name": "preset H.265",
+   "group": "exportação Windows e Linux",
+   "value": "fast",
+   "estimated": true
+  },
+  {
+   "name": "preset H.264",
+   "group": "exportação Windows e Linux",
+   "value": "medium",
+   "estimated": true
+  }
+ ]
+}
