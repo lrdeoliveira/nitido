@@ -6,9 +6,11 @@ Amplia até 8K, limpa ruído e compressão, estabiliza, desfaz borrão da câmer
 
 ## Usar
 
+Baixe em [Releases](https://github.com/lrdeoliveira/nitido/releases/latest). `SHA256SUMS.txt` confere os arquivos (`shasum -a 256 -c SHA256SUMS.txt`).
+
 | Sistema | Baixe | Abra |
 | --- | --- | --- |
-| Mac (Apple Silicon) | `Nítido.app` | Arraste para Aplicativos. Precisa do FFmpeg (`brew install ffmpeg`) ou de `ffmpeg`, `ffprobe` e `ffplay` em `Nítido.app/Contents/Resources` |
+| Mac (Apple Silicon) | `Nitido-1.3.1-Mac-AppleSilicon.zip` | Descompacte e arraste `Nítido.app` para Aplicativos. Na primeira vez, clique com o botão direito em **Abrir** (o app não é autenticado pela Apple; se o Mac disser que está danificado, rode `xattr -dr com.apple.quarantine /Applications/Nítido.app`). Precisa do FFmpeg (`brew install ffmpeg`) ou de `ffmpeg`, `ffprobe` e `ffplay` em `Nítido.app/Contents/Resources` |
 | Windows 10/11 64 bits | `Nitido-1.3.1-Windows-instalador.exe` ou o `.zip` portátil | O instalador cria os atalhos e instala o Visual C++ da Microsoft se faltar |
 | Linux 64 bits | `Nitido-1.3.1-x86_64.AppImage` ou o `.tar.gz` | Dê permissão de execução e abra. No `.tar.gz`, `./instalar.sh` põe no menu |
 
@@ -47,7 +49,7 @@ Depois escreva o pedido (ex.: "tire o ruído sem perder a pele e deixe em 4K") e
 ## Compilar
 
 - **Mac:** `cargo build --release`; `./empacotar.sh` cria `dist/Nítido.app`.
-- **Windows e Linux, a partir do Mac:** `./empacotar-outros.sh` (ferramentas listadas no começo do script) cria `dist/windows`, `dist/linux`, o `.zip` e o `.tar.gz`. O instalador sai de `instalador.nsi` (NSIS) e o AppImage de `appimage.sh`.
+- **Windows e Linux, a partir do Mac:** `NITIDO_FERRAMENTAS=pasta ./empacotar-outros.sh` (ferramentas listadas no começo do script) cria `dist/windows`, `dist/linux`, o `.zip` e o `.tar.gz`. O instalador sai de `instalador.nsi` (NSIS) e o AppImage de `appimage.sh`.
 - **Testar:** `cargo test --release`.
 - **Foto da janela:** `nitido --screenshot foto.png [vídeo]`. `NITIDO_DESENHO=glow` força o desenho por OpenGL.
 - **Sem janela:** `nitido --export entrada saída [ajustes.json]`.

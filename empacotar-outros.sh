@@ -1,7 +1,7 @@
 #!/bin/sh
 # Monta as versões para Windows e Linux a partir do Mac.
 #
-# Precisa da pasta de ferramentas (NITIDO_FERRAMENTAS, padrão /Volumes/M5SSD/nitido-ferramentas) com:
+# Precisa da pasta de ferramentas, indicada na variável NITIDO_FERRAMENTAS, com:
 #   rustup com os alvos x86_64-pc-windows-gnullvm e x86_64-unknown-linux-gnu, llvm-mingw, zig, cargo-zigbuild,
 #   FFmpeg (BtbN, gpl-shared) para win64 e linux64, ONNX Runtime 1.31 para Linux, o complemento WebGPU,
 #   ONNX Runtime DirectML 1.24.4, DirectML 1.15.4 e o vc_redist.x64.exe da Microsoft.
@@ -10,7 +10,7 @@
 # SO=windows ou SO=linux monta só um deles.
 set -e
 cd "$(dirname "$0")"
-F=${NITIDO_FERRAMENTAS:-/Volumes/M5SSD/nitido-ferramentas}
+F=${NITIDO_FERRAMENTAS:?defina NITIDO_FERRAMENTAS com a pasta de ferramentas (veja o começo deste script)}
 . "$F/env.sh"
 export PATH="$F/zb/cargo-zigbuild-aarch64-apple-darwin:$PATH"
 V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
