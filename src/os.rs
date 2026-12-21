@@ -43,7 +43,7 @@ pub fn ai_dir() -> PathBuf {
     [d.join("ia"), d.join("../lib/nitido/ia")].into_iter().find(|p| p.is_dir()).unwrap_or_else(|| d.join("ia"))
 }
 
-/// Onde ficam preferências, presets e as IAs adicionadas.
+/// Onde ficam preferências e presets.
 pub fn data_dir() -> PathBuf {
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     // Outra pasta, para testes ou para levar o Nítido num pendrive.

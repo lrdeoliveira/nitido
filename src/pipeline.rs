@@ -105,21 +105,20 @@ impl Enhancer {
     pub fn new(gpu: bool) -> Self {
         Enhancer { first: None, second: None, gpu }
     }
-    fn load<'a>(slot: &'a mut Option<Upscaler>, model: Model, added: &str, noise: f32, w: usize, h: usize, gpu: bool) -> Result<&'a mut Upscaler, String> {
-        let added = (model == Model::Adicionada).then(|| crate::extra::find(added)).flatten();
-        if !slot.as_ref().is_some_and(|u| u.matches(model, added.as_ref(), noise, w, h, gpu)) {
+    fn load(slot: &mut Option<Upscaler>, model: Model, noise: f32, w: usize, h: usize, gpu: bool) -> Result<&mut Upscaler, String> {
+        if !slot.as_ref().is_some_and(|u| u.matches(model, noise, w, h, gpu)) {
             *slot = None;
-            *slot = Some(Upscaler::new(model, added.as_ref(), noise, w, h, gpu)?);
+            *slot = Some(Upscaler::new(model, noise, w, h, gpu)?);
         }
         Ok(slot.as_mut().unwrap())
     }
     pub fn prepare(&mut self, s: &Settings, t: &Tune, w: usize, h: usize) -> Result<(), String> {
         if s.enhance {
             if s.model != Model::Rapido {
-                Self::load(&mut self.first, s.model, &s.added, t.noise, w, h, self.gpu)?;
+                Self::load(&mut self.first, s.model, t.noise, w, h, self.gpu)?;
             }
             if s.second && s.second_model != Model::Rapido {
-                Self::load(&mut self.second, s.second_model, &s.second_added, t.noise * 0.5, w, h, self.gpu)?;
+                Self::load(&mut self.second, s.second_model, t.noise * 0.5, w, h, self.gpu)?;
             }
         }
         Ok(())
@@ -133,9 +132,9 @@ impl Enhancer {
         }
     }
     #[allow(clippy::too_many_arguments)]
-    fn pass(slot: &mut Option<Upscaler>, gpu: bool, model: Model, added: &str, t: &Tune, f: &Frame, w: usize, h: usize) -> Result<Frame, String> {
+    fn pass(slot: &mut Option<Upscaler>, gpu: bool, model: Model, t: &Tune, f: &Frame, w: usize, h: usize) -> Result<Frame, String> {
         let base = f.resized(w, h);
-        let ai = if model == Model::Rapido { base.clone() } else { Self::load(slot, model, added, t.noise, f.w, f.h, gpu)?.run(f, w, h)? };
+        let ai = if model == Model::Rapido { base.clone() } else { Self::load(slot, model, t.noise, f.w, f.h, gpu)?.run(f, w, h)? };
         Ok(effects::finish(ai, &base, t, w as f32 / f.w as f32))
     }
     pub fn run(&mut self, f: Frame, s: &Settings, t: &Tune, index: u64, source_hdr: bool) -> Result<Frame, String> {
@@ -144,12 +143,12 @@ impl Enhancer {
         let mut o = if !s.enhance {
             f.resized(w, h)
         } else if s.second {
-            let clean = Self::pass(&mut self.first, self.gpu, s.model, &s.added, t, &f, f.w, f.h)?;
+            let clean = Self::pass(&mut self.first, self.gpu, s.model, t, &f, f.w, f.h)?;
             let k = s.second_strength / 100.0;
             let t2 = Tune { noise: t.noise * 0.5, detail: 50.0, sharpen: t.sharpen * 0.5 * k, recover: 100.0 * (1.0 - k), compression: 0.0, ..*t };
-            Self::pass(&mut self.second, self.gpu, s.second_model, &s.second_added, &t2, &clean, w, h)?
+            Self::pass(&mut self.second, self.gpu, s.second_model, &t2, &clean, w, h)?
         } else {
-            Self::pass(&mut self.first, self.gpu, s.model, &s.added, t, &f, w, h)?
+            Self::pass(&mut self.first, self.gpu, s.model, t, &f, w, h)?
         };
         if l.canvas != l.scaled {
             o = place(&o, l.canvas.0, l.canvas.1);

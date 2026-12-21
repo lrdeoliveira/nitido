@@ -49,19 +49,13 @@ Ordem por quadro: ler → desentrelaçar → cortar → compressão e ruído →
 - "Reduzir ruído" mistura os pesos de duas versões da rede: 0 preserva textura, 100 limpa tudo.
 - Processador e placa de vídeo processam quadros diferentes ao mesmo tempo.
 
-### IAs adicionadas (`src/extra.rs`, `inspect` em `src/ai.rs`; regras próprias)
-- Aceita ONNX com uma entrada 1 × 3 × altura × largura, tamanho livre e números fp32. Recusa tamanho fixo, fp16 e mais de uma entrada, sempre com o motivo.
-- Teste: uma imagem de 61 × 45 pontos, com ondas suaves e um quadrado. Se a IA recusar, tenta tamanhos múltiplos de 2, 4, 8, 16, 32 e 64 (62 × 46, 64 × 48, 64 × 64…). O primeiro que funciona define o múltiplo exigido.
-- Escala = largura da saída ÷ largura da entrada, igual nos dois sentidos, de 1× a 8×.
-- Faixa: roda com valores de 0 a 1 e de 0 a 255. A saída reduzida ao tamanho da entrada é comparada com a imagem de teste. A faixa 0 a 255 só vence se o erro dela for menos da metade do erro da faixa 0 a 1. O erro médio precisa ficar abaixo de 0,12, senão a IA é recusada.
-- Uso: blocos de até 512 × 512 pontos com 16 de sobra, arredondados para o múltiplo exigido. O que passa da imagem repete a última linha ou coluna.
-- O arquivo é copiado para a pasta de dados com o nome `ia-<impressão FNV-1a de 64 bits>.onnx`. O mesmo arquivo não entra duas vezes.
-
 ### Assistente de IA (`src/assistente.rs`; regras próprias)
+- Procura automática (ao abrir e em **Procurar de novo**): `claude` e `codex` nas pastas abaixo; Ollama em `GET {OLLAMA_HOST ou http://localhost:11434}/api/tags` com 1,5 s de limite, aceitando modelos cujo nome contém vl, llava, vision, gemma3, minicpm-v, moondream, llama4, mistral-small3 ou granite3.2-vision; chaves no cofre do sistema ou nas variáveis.
+- Escolha sozinha só enquanto a pessoa não escolheu (`chosen`), na ordem Claude Code → Codex → Ollama. APIs que cobram por uso nunca são escolhidas sozinhas.
 - Quadros: 3, em 15%, 50% e 80% da duração, JPEG (`-q:v 4`) com até 768 pontos de largura.
 - Pedido: instruções fixas + dados do vídeo + medição (ruído, blocos, nitidez) + lista de campos com limites + ajustes atuais + pedido da pessoa. Resposta exigida: `{"ajustes": {...}, "explicacao": "..."}`.
 - Leitura: o primeiro objeto JSON completo do texto (aceita texto antes e blocos ```json). Cada campo é testado sozinho; campo desconhecido ou de tipo errado é ignorado e listado.
-- Limites aplicados: controles 0..100 (relativo −100..100), corte 0..0,45, passadas 1..5, câmera lenta ∈ {1, 2, 4, 8, 16}, fps na lista da tela, grão 1..5, pico HDR 400..4000 nits, exposição −2..2, saturação −50..50, qualidade 0..100. IA adicionada inexistente volta para Realista.
+- Limites aplicados: controles 0..100 (relativo −100..100), corte 0..0,45, passadas 1..5, câmera lenta ∈ {1, 2, 4, 8, 16}, fps na lista da tela, grão 1..5, pico HDR 400..4000 nits, exposição −2..2, saturação −50..50, qualidade 0..100.
 - Tempo máximo: 180 s nas APIs, 240 s no Claude Code, 300 s no Codex.
 - APIs: Anthropic `POST /v1/messages` (`anthropic-version: 2023-06-01`, `max_tokens` 2048). As outras usam `POST /chat/completions` com imagens em `data:image/jpeg;base64`. **Buscar modelos** usa `GET /models`.
 - Endereços padrão: Anthropic `https://api.anthropic.com/v1`, OpenAI `https://api.openai.com/v1`, Gemini `https://generativelanguage.googleapis.com/v1beta/openai`, OpenRouter `https://openrouter.ai/api/v1`, Ollama `http://localhost:11434/v1`.

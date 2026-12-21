@@ -23,14 +23,20 @@ licencas() {
   cp models/LICENCA-ampliacao.txt "$1/Real-ESRGAN.txt"
   cp models/LICENCA-interpolacao.txt "$1/RIFE.txt"
   cp fonts/LICENCA-Inter.txt "$1/Inter.txt"
+  cp recursos/terceiros.txt "$1/Bibliotecas-de-programacao.txt"
   cat > "$1/LEIA-ME.txt" <<'T'
-O Nítido usa estes trabalhos abertos, cada um com a sua licença nesta pasta:
-- Real-ESRGAN (ampliação) e RIFE (movimento): redes neurais embutidas no programa.
-- ONNX Runtime (Microsoft, licença MIT): roda as redes neurais.
-- FFmpeg (licença GPL v3, compilação de github.com/BtbN/FFmpeg-Builds): lê e grava os vídeos.
+O Nítido usa estes trabalhos abertos, cada um com a sua licença nesta pasta
+(a mesma lista aparece no programa, em Preferências > Créditos e licenças):
+- Real-ESRGAN (Xintao Wang, BSD 3-Clause): redes de ampliação embutidas no programa.
+- RIFE 4.22 lite (hzwer, MIT; ONNX publicado por square-zero-labs): rede de movimento embutida.
+- ONNX Runtime (Microsoft, MIT) e os avisos de terceiros dele: roda as redes neurais.
+- FFmpeg 9.1 (GPL v3, compilação de github.com/BtbN/FFmpeg-Builds): lê e grava os vídeos.
   É um programa separado, guardado na pasta "ferramentas". O código-fonte está em https://ffmpeg.org
   e as receitas desta compilação em https://github.com/BtbN/FFmpeg-Builds.
-- Fonte Inter (SIL Open Font License).
+- Fonte Inter (SIL Open Font License 1.1).
+- Bibliotecas-de-programacao.txt: as bibliotecas que vão dentro do programa, com as licenças.
+- Claude, Codex, Gemini, OpenAI, OpenRouter e Ollama não vêm com o Nítido: o assistente só
+  conversa com o que você instalou ou configurou. Os nomes são marcas dos seus donos.
 T
 }
 
@@ -48,6 +54,7 @@ cp "$F"/ff-win/*/LICENSE.txt "$W/licencas/FFmpeg.txt"
 cp "$F/dml-ort/LICENSE" "$W/licencas/ONNX-Runtime.txt"
 cp "$F/dml-ort/ThirdPartyNotices.txt" "$W/licencas/ONNX-Runtime-terceiros.txt"
 cp "$F/directml/LICENSE.txt" "$W/licencas/DirectML.txt"
+cp "$F/directml/ThirdPartyNotices.txt" "$W/licencas/DirectML-terceiros.txt"
 cp recursos/nitido.ico "$W/"
 cat > "$W/LEIA-ME.txt" <<'T'
 Nítido para Windows 10 e 11 (64 bits)
@@ -80,6 +87,7 @@ cp "$F"/ff-linux/*/LICENSE.txt "$A/usr/share/doc/nitido/FFmpeg.txt"
 cp "$F"/ort-linux/*/LICENSE "$A/usr/share/doc/nitido/ONNX-Runtime.txt"
 cp "$F"/ort-linux/*/ThirdPartyNotices.txt "$A/usr/share/doc/nitido/ONNX-Runtime-terceiros.txt"
 cp "$F/ep/LICENSE" "$A/usr/share/doc/nitido/ONNX-Runtime-WebGPU.txt"
+cp "$F/ep/ThirdPartyNotices.txt" "$A/usr/share/doc/nitido/ONNX-Runtime-WebGPU-terceiros.txt"
 mkdir -p "$A/usr/share/applications" "$A/usr/share/icons/hicolor/256x256/apps"
 cat > "$A/usr/share/applications/nitido.desktop" <<'T'
 [Desktop Entry]

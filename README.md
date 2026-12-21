@@ -2,35 +2,33 @@
 
 Aplicativo que melhora vídeos com IA aberta, no próprio computador. Roda no Mac, no Windows e no Linux. Nada sai do computador, a não ser que você ligue o assistente de IA e clique em **Ajustar**.
 
-Amplia até 8K, limpa ruído e compressão, estabiliza, desfaz borrão da câmera, cria câmera lenta e quadros novos, converte para HDR e grava em H.264, H.265, ProRes, AV1, VP9, DNxHR, FFV1 ou sequência de imagens. Também aceita outras IAs de ampliação ou limpeza (**Adicionar IA…**) e tem um **Assistente de IA**: Claude, Codex, OpenAI, Gemini, OpenRouter, Ollama ou outro serviço compatível olham o vídeo e escolhem os ajustes pelo seu pedido.
+Amplia até 8K, limpa ruído e compressão, estabiliza, desfaz borrão da câmera, cria câmera lenta e quadros novos, converte para HDR e grava em H.264, H.265, ProRes, AV1, VP9, DNxHR, FFV1 ou sequência de imagens. Tem um **Assistente de IA**: você escreve o que quer e o Claude, o Codex, o Ollama ou outra IA que já estiver no computador olha o vídeo e escolhe os ajustes.
 
 ## Usar
 
 | Sistema | Baixe | Abra |
 | --- | --- | --- |
 | Mac (Apple Silicon) | `Nítido.app` | Arraste para Aplicativos. Precisa do FFmpeg (`brew install ffmpeg`) ou de `ffmpeg`, `ffprobe` e `ffplay` em `Nítido.app/Contents/Resources` |
-| Windows 10/11 64 bits | `Nitido-1.2.0-Windows-instalador.exe` ou o `.zip` portátil | O instalador cria os atalhos e instala o Visual C++ da Microsoft se faltar |
-| Linux 64 bits | `Nitido-1.2.0-x86_64.AppImage` ou o `.tar.gz` | Dê permissão de execução e abra. No `.tar.gz`, `./instalar.sh` põe no menu |
+| Windows 10/11 64 bits | `Nitido-1.3.0-Windows-instalador.exe` ou o `.zip` portátil | O instalador cria os atalhos e instala o Visual C++ da Microsoft se faltar |
+| Linux 64 bits | `Nitido-1.3.0-x86_64.AppImage` ou o `.tar.gz` | Dê permissão de execução e abra. No `.tar.gz`, `./instalar.sh` põe no menu |
 
 FFmpeg e a IA já vêm juntos no Windows e no Linux.
 
 Atalhos: espaço toca, ← → andam um quadro, I e O marcam o trecho, 1 a 4 trocam a vista, ⌘O/Ctrl+O importa, ⌘P/Ctrl+P processa a prévia, ⌘E/Ctrl+E exporta.
 
-Preferências, presets e IAs adicionadas: `~/Library/Application Support/Nitido` (Mac), `%APPDATA%\Nitido` (Windows), `~/.config/nitido` (Linux). A variável `NITIDO_DADOS` troca essa pasta. Prévias ficam na pasta temporária e somem ao sair.
-
-### Adicionar IA
-
-Em **Modelo → Adicionar IA…**, ou em Preferências, escolha um arquivo `.onnx` de ampliação ou limpeza de imagem (precisão fp32, entrada 1 × 3 × altura × largura com tamanho livre). O Nítido testa o arquivo com imagens pequenas e descobre:
-
-- quantas vezes ele amplia (1× a 8×);
-- se trabalha com valores de 0 a 1 ou de 0 a 255;
-- se largura e altura precisam ser múltiplas de 2, 4, 8, 16, 32 ou 64.
-
-Arquivos que não devolvem a mesma imagem melhorada são recusados com o motivo. Arquivos `.pth` e `.safetensors` precisam ser convertidos para ONNX antes. Use só IAs que você tem o direito de usar.
+Preferências e presets: `~/Library/Application Support/Nitido` (Mac), `%APPDATA%\Nitido` (Windows), `~/.config/nitido` (Linux). A variável `NITIDO_DADOS` troca essa pasta. Prévias ficam na pasta temporária e somem ao sair.
 
 ### Assistente de IA
 
-No painel de ajustes, **Assistente de IA → Configurar** (ou Preferências → **Assistente de IA…**). Escolha o provedor:
+Fica no alto do painel de ajustes: a IA escolhida, o campo **O que você quer?** e o botão **Ajustar com …**.
+
+Ao abrir, o Nítido procura sozinho as IAs que já estão no computador (sem mandar nada para fora e sem gastar):
+
+- Claude Code e Codex instalados (programas `claude` e `codex`);
+- Ollama rodando (`localhost:11434` ou `OLLAMA_HOST`) e os modelos dele que enxergam imagens;
+- chaves de API guardadas no cofre do sistema ou nas variáveis de ambiente.
+
+Se você ainda não escolheu nenhuma, ele usa a primeira entre Claude Code, Codex e Ollama. **APIs que cobram por uso nunca são escolhidas sozinhas**: aparecem na lista e só entram se você escolher. Depois que você escolhe, a procura não troca mais. **Procurar de novo** refaz a busca; **Configurar** mostra o que foi encontrado e permite escolher à mão:
 
 | Provedor | Custo | O que precisa |
 | --- | --- | --- |
@@ -50,16 +48,23 @@ Depois escreva o pedido (ex.: "tire o ruído sem perder a pele e deixe em 4K") e
 
 - **Mac:** `cargo build --release`; `./empacotar.sh` cria `dist/Nítido.app`.
 - **Windows e Linux, a partir do Mac:** `./empacotar-outros.sh` (ferramentas listadas no começo do script) cria `dist/windows`, `dist/linux`, o `.zip` e o `.tar.gz`. O instalador sai de `instalador.nsi` (NSIS) e o AppImage de `appimage.sh`.
-- **Testar:** `cargo test --release`. As IAs de teste de `testes/` são geradas por `testes/gerar.py`.
+- **Testar:** `cargo test --release`.
 - **Foto da janela:** `nitido --screenshot foto.png [vídeo]`. `NITIDO_DESENHO=glow` força o desenho por OpenGL.
 - **Sem janela:** `nitido --export entrada saída [ajustes.json]`.
-- **Adicionar IA pelo terminal:** `nitido --adicionar-ia arquivo.onnx`.
-- **Assistente pelo terminal:** `nitido --ajustar vídeo "pedido"` usa o provedor das preferências e mostra o que mudou.
+- **IAs encontradas:** `nitido --detectar` lista o que a procura acha (com `*` a que seria escolhida sozinha).
+- **Assistente pelo terminal:** `nitido --ajustar vídeo "pedido"` usa a IA das preferências (ou a encontrada sozinha) e mostra o que mudou.
 - **Testar o assistente sem gastar:** `testes/assistente/testar.sh caminho/do/nitido vídeo.mp4` usa um servidor e programas falsos.
 - **Diagnóstico:** `nitido --diagnostico` mostra onde estão o FFmpeg, a IA e os dados, quais placas a IA encontrou e se a placa passou na conferência contra o processador.
 
 ## Licenças
 
-Os modelos em `models/` são Real-ESRGAN (BSD-3) e RIFE (MIT), com as licenças ao lado. A fonte Inter usa a SIL Open Font License. Os pacotes de Windows e Linux trazem o FFmpeg (GPL v3, programa separado) e o ONNX Runtime (MIT), com as licenças na pasta `licencas`.
+A lista completa fica no programa, em **Preferências → Créditos e licenças**, e nos pacotes (pasta `licencas` no Windows, `usr/share/doc/nitido` no Linux, `Contents/Resources/licencas` no Mac):
+
+- Real-ESRGAN (Xintao Wang, BSD 3-Clause): redes de ampliação em `models/`.
+- RIFE 4.22 lite (hzwer, MIT), no ONNX publicado por square-zero-labs: rede de movimento.
+- ONNX Runtime (Microsoft, MIT, com os avisos de terceiros): embutido no Mac (1.31.0), na pasta `ia` no Windows (1.24.4 + DirectML 1.15.4) e no Linux (1.31.0 + complemento WebGPU 0.6.0).
+- FFmpeg 9.1 (GPL v3): programa separado, vem junto só no Windows e no Linux. No Mac o Nítido usa o FFmpeg que você instalou.
+- Fonte Inter (SIL Open Font License 1.1).
+- As 425 bibliotecas de programação que entram no programa, com o texto de licença de cada uma: `recursos/terceiros.json` e `recursos/terceiros.txt`, gerados por `python3 -I licencas.py` (rode de novo quando o `Cargo.lock` mudar). Os textos de licença das partes principais ficam em `recursos/licencas/`.
 
 Funcionamento e valores: `MECHANICS.md`. Comparação com o original: `COMPARACAO.md`.

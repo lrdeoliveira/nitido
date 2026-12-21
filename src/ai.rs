@@ -1,12 +1,11 @@
-//! Redes neurais rodando no próprio computador: ampliação (Real-ESRGAN compacta ou uma IA adicionada) e movimento (RIFE).
-use crate::extra::Added;
+//! Redes neurais rodando no próprio computador: ampliação (Real-ESRGAN compacta) e movimento (RIFE).
 use crate::img::{Frame, Region, resample};
 use crate::settings::Model;
 use ort::environment::Environment;
 #[cfg(target_os = "macos")]
 use ort::ep::{self, coreml::{ComputeUnits, ModelFormat}};
 use ort::session::{Session, builder::GraphOptimizationLevel};
-use ort::value::{TensorElementType, TensorRef, ValueType};
+use ort::value::TensorRef;
 use rayon::prelude::*;
 use std::sync::OnceLock;
 
@@ -22,8 +21,6 @@ pub const NET_SCALE: usize = 4;
 const OVERLAP: usize = 16;
 const TILE_W: usize = 1024;
 const TILE_H: usize = 640;
-/// IAs adicionadas costumam ser bem maiores: blocos menores cabem na memória.
-const ADDED_TILE: usize = 512;
 
 fn err<T: std::fmt::Display>(e: T) -> String {
     format!("A IA não conseguiu iniciar: {e}")
@@ -121,8 +118,8 @@ pub fn diagnose() -> Vec<String> {
             return r;
         }
     }
-    let cpu = Upscaler::new(Model::Animacao, None, 0.0, 128, 96, false);
-    let gpu = Upscaler::new(Model::Animacao, None, 0.0, 128, 96, true);
+    let cpu = Upscaler::new(Model::Animacao, 0.0, 128, 96, false);
+    let gpu = Upscaler::new(Model::Animacao, 0.0, 128, 96, true);
     match (cpu, gpu) {
         (Ok(mut c), Ok(mut g)) => match (c.probe(), g.probe()) {
             (Ok(a), Ok(b)) => {
@@ -135,17 +132,6 @@ pub fn diagnose() -> Vec<String> {
         (_, Err(e)) => r.push(format!("Placa de vídeo: não disponível ({e})")),
     }
     r
-}
-
-/// Nome das dimensões de largura e altura da entrada, quando a rede as declara.
-fn size_names(s: &Session) -> Option<(String, String)> {
-    match s.inputs().first()?.dtype() {
-        ValueType::Tensor { dimension_symbols, .. } if dimension_symbols.len() == 4 => {
-            let (h, w) = (dimension_symbols[2].clone(), dimension_symbols[3].clone());
-            (!w.is_empty() && !h.is_empty() && w != h).then_some((w, h))
-        }
-        _ => None,
-    }
 }
 
 /// Imagem de teste: ondas suaves e um quadrado de bordas nítidas.
@@ -164,7 +150,7 @@ fn pattern(w: usize, h: usize) -> Vec<f32> {
     v
 }
 
-/// O que se descobre ao testar uma IA de imagem.
+/// Como usar a rede.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     /// Quantas vezes ela amplia (1 = só limpa).
@@ -173,94 +159,6 @@ pub struct Shape {
     pub range: f32,
     /// Largura e altura precisam ser múltiplos deste número.
     pub multiple: usize,
-}
-
-/// Testa um arquivo ONNX com imagens pequenas para saber se ele é uma IA de imagem e como usá-la.
-pub fn inspect(bytes: &[u8]) -> Result<Shape, String> {
-    // As tentativas que a IA recusa são esperadas: não precisam aparecer como erro no terminal.
-    let mut s = Session::builder(environment()?)
-        .map_err(err)?
-        .with_log_level(ort::logging::LogLevel::Fatal)
-        .map_err(err)?
-        .commit_from_memory(bytes)
-        .map_err(|e| format!("Este arquivo não abriu como IA ({e})."))?;
-    if s.inputs().len() != 1 {
-        return Err("Esta IA pede mais de uma entrada. O Nítido usa IAs que recebem uma imagem só.".into());
-    }
-    let ValueType::Tensor { ty, shape, .. } = s.inputs()[0].dtype().clone() else {
-        return Err("A entrada desta IA não é uma imagem.".into());
-    };
-    match ty {
-        TensorElementType::Float32 => {}
-        TensorElementType::Float16 => return Err("Esta IA usa meia precisão (fp16). Use a versão de precisão normal (fp32) do mesmo arquivo.".into()),
-        other => return Err(format!("Esta IA usa números do tipo {other:?}; o Nítido aceita só fp32.")),
-    }
-    if shape.len() != 4 || !(shape[1] == 3 || shape[1] < 0) {
-        return Err("A entrada desta IA não é uma imagem colorida (precisa ser 1 × 3 × altura × largura).".into());
-    }
-    if shape[2] > 0 && shape[3] > 0 {
-        return Err(format!("Esta IA só aceita imagens de {} × {} pontos. O Nítido precisa de uma que aceite qualquer tamanho.", shape[3], shape[2]));
-    }
-    let mut tried = vec![];
-    let mut last = String::new();
-    for m in [1usize, 2, 4, 8, 16, 32, 64] {
-        let (w, h) = ((61usize).div_ceil(m) * m, (45usize).div_ceil(m) * m);
-        if tried.contains(&(w, h)) {
-            continue;
-        }
-        tried.push((w, h));
-        let input = pattern(w, h);
-        let mut best: Option<(f32, Shape)> = None;
-        for range in [1.0f32, 255.0] {
-            let scaled: Vec<f32> = input.iter().map(|v| v * range).collect();
-            let t = TensorRef::from_array_view(([1usize, 3, h, w], &scaled[..])).map_err(err)?;
-            let out = match s.run(ort::inputs![t]) {
-                Ok(o) => o,
-                Err(e) => {
-                    last = e.to_string();
-                    break;
-                }
-            };
-            let Ok((dims, data)) = out[0].try_extract_tensor::<f32>() else {
-                return Err("A saída desta IA não é uma imagem em fp32.".into());
-            };
-            let d: Vec<usize> = dims.iter().map(|v| *v as usize).collect();
-            if d.len() != 4 || d[1] != 3 || d[3] % w != 0 || d[2] % h != 0 || d[3] / w != d[2] / h {
-                return Err("A saída desta IA não é uma imagem colorida ampliada por igual nos dois sentidos.".into());
-            }
-            let k = d[3] / w;
-            if !(1..=8).contains(&k) {
-                return Err(format!("Esta IA amplia {k} vezes; o Nítido aceita de 1 a 8."));
-            }
-            // Reduz a saída ao tamanho da entrada e mede a diferença.
-            let mut e = 0f32;
-            for c in 0..3 {
-                for y in 0..h {
-                    for x in 0..w {
-                        let mut acc = 0f32;
-                        for dy in 0..k {
-                            for dx in 0..k {
-                                acc += data[(c * h * k + y * k + dy) * w * k + x * k + dx];
-                            }
-                        }
-                        e += (acc / (k * k) as f32 / range - input[(c * h + y) * w + x]).abs();
-                    }
-                }
-            }
-            e /= input.len() as f32;
-            // 0 a 1 é o comum: 0 a 255 só vence se for claramente melhor (redes lineares dão o mesmo nos dois).
-            if best.is_none_or(|(b, _)| e < b * 0.5) {
-                best = Some((e, Shape { scale: k, range, multiple: m }));
-            }
-        }
-        if let Some((e, shape)) = best {
-            if e < 0.12 {
-                return Ok(shape);
-            }
-            return Err("Esta IA não devolve a mesma imagem melhorada. Ela não parece ser de ampliação ou limpeza.".into());
-        }
-    }
-    Err(format!("Esta IA não aceitou as imagens de teste ({last})."))
 }
 
 /// Mistura os pesos das duas versões da rede realista: 0 preserva a textura, 1 limpa todo o ruído.
@@ -313,37 +211,24 @@ pub struct Upscaler {
     key: Key,
 }
 
-type Key = (Model, String, i32, usize, usize, bool);
+type Key = (Model, i32, usize, usize, bool);
 
 impl Upscaler {
     /// `noise` (0..100) só muda a rede realista.
-    fn key(model: Model, added: Option<&Added>, noise: f32, w: usize, h: usize, gpu: bool) -> Key {
+    fn key(model: Model, noise: f32, w: usize, h: usize, gpu: bool) -> Key {
         let mix = if model == Model::Realista { (noise / 5.0).round() as i32 } else { 0 };
-        (model, added.map_or(String::new(), |a| a.id.clone()), mix, w, h, gpu)
+        (model, mix, w, h, gpu)
     }
-    pub fn matches(&self, model: Model, added: Option<&Added>, noise: f32, w: usize, h: usize, gpu: bool) -> bool {
-        self.key == Self::key(model, added, noise, w, h, gpu)
+    pub fn matches(&self, model: Model, noise: f32, w: usize, h: usize, gpu: bool) -> bool {
+        self.key == Self::key(model, noise, w, h, gpu)
     }
-    pub fn new(model: Model, added: Option<&Added>, noise: f32, w: usize, h: usize, gpu: bool) -> Result<Self, String> {
-        let key = Self::key(model, added, noise, w, h, gpu);
-        let (bytes, shape, max) = match (model, added) {
-            (Model::Animacao, _) => (ANIME.to_vec(), Shape { scale: NET_SCALE, range: 1.0, multiple: 1 }, (TILE_W, TILE_H)),
-            (Model::Adicionada, Some(a)) => (crate::extra::bytes(a)?, a.shape(), (ADDED_TILE, ADDED_TILE)),
-            (Model::Adicionada, None) => return Err("A IA escolhida não está mais instalada. Escolha outra.".into()),
-            _ => (general_mix((key.2 as f32 * 0.05).clamp(0.0, 1.0)), Shape { scale: NET_SCALE, range: 1.0, multiple: 1 }, (TILE_W, TILE_H)),
-        };
-        let (xs, tw) = split(w, max.0, shape.multiple);
-        let (ys, th) = split(h, max.1, shape.multiple);
-        let session = if model == Model::Adicionada {
-            // Fixar o tamanho ajuda a placa de vídeo; só dá quando a rede dá nome às dimensões.
-            let probe = Session::builder(environment()?).map_err(err)?.commit_from_memory(&bytes).map_err(err)?;
-            let names = size_names(&probe);
-            drop(probe);
-            let dims: Vec<(&str, usize)> = names.as_ref().map_or(vec![], |(nw, nh)| vec![(nw.as_str(), tw), (nh.as_str(), th)]);
-            session(&bytes, &dims, gpu)?
-        } else {
-            session(&bytes, &[("w", tw), ("h", th)], gpu)?
-        };
+    pub fn new(model: Model, noise: f32, w: usize, h: usize, gpu: bool) -> Result<Self, String> {
+        let key = Self::key(model, noise, w, h, gpu);
+        let bytes = if model == Model::Animacao { ANIME.to_vec() } else { general_mix((key.1 as f32 * 0.05).clamp(0.0, 1.0)) };
+        let shape = Shape { scale: NET_SCALE, range: 1.0, multiple: 1 };
+        let (xs, tw) = split(w, TILE_W, shape.multiple);
+        let (ys, th) = split(h, TILE_H, shape.multiple);
+        let session = session(&bytes, &[("w", tw), ("h", th)], gpu)?;
         Ok(Upscaler { session, xs, ys, tile: (tw, th), shape, key })
     }
     fn infer(&mut self, input: &[f32]) -> Result<Vec<f32>, String> {
@@ -480,11 +365,11 @@ mod tests {
     #[test]
     fn upscale_keeps_the_picture_and_tiles_have_no_seams() {
         let f = scene(1200, 700, 0.0);
-        let mut u = Upscaler::new(Model::Animacao, None, 0.0, f.w, f.h, false).unwrap();
+        let mut u = Upscaler::new(Model::Animacao, 0.0, f.w, f.h, false).unwrap();
         assert!(u.xs.len() * u.ys.len() > 1);
         let o = u.run(&f, 1800, 1050).unwrap();
         let small = scene(400, 300, 0.0);
-        let one = Upscaler::new(Model::Animacao, None, 0.0, 400, 300, false).unwrap().run(&small, 800, 600).unwrap();
+        let one = Upscaler::new(Model::Animacao, 0.0, 400, 300, false).unwrap().run(&small, 800, 600).unwrap();
         let e = (mean_err(&one, &small.resized(800, 600)), mean_err(&o, &f.resized(1800, 1050)));
         assert!(e.1 < 0.03 && (e.0 - e.1).abs() < 0.002, "{e:?}");
         for x in 1..o.w - 1 {

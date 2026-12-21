@@ -4,8 +4,8 @@
 mod ai;
 mod app;
 mod assistente;
+mod creditos;
 mod effects;
-mod extra;
 mod ffmpeg;
 mod img;
 mod os;
@@ -68,17 +68,16 @@ fn main() -> eframe::Result {
     if args.first().is_some_and(|x| x.starts_with("--")) {
         os::attach_console();
     }
-    if let [cmd, file] = &args[..] {
-        if cmd == "--adicionar-ia" {
-            match extra::add(std::path::Path::new(file)) {
-                Ok(a) => println!("IA adicionada: {} · id {} · {}× · valores de 0 a {} · múltiplo de {}", a.name, a.id, a.scale, a.range, a.multiple),
-                Err(e) => {
-                    eprintln!("{e}");
-                    std::process::exit(1);
-                }
-            }
-            return Ok(());
+    if args.first().is_some_and(|x| x == "--detectar") {
+        let found = assistente::detect();
+        if found.is_empty() {
+            println!("Nenhuma IA encontrada neste computador.");
         }
+        let auto = assistente::auto_pick(&found).map(|f| f.provider);
+        for f in &found {
+            println!("{}{}: {}{}", if Some(f.provider) == auto { "* " } else { "  " }, f.provider.label(), f.detail, if f.model.is_empty() { String::new() } else { format!(" · modelo {}", f.model) });
+        }
+        return Ok(());
     }
     if args.first().is_some_and(|x| x == "--diagnostico") {
         println!("Nítido {} · {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
@@ -144,11 +143,15 @@ fn main() -> eframe::Result {
 /// `--ajustar vídeo "pedido"`: pede os ajustes ao provedor escolhido nas preferências e mostra o resultado.
 fn adjust(file: &std::path::Path, wish: &str) -> Result<(), String> {
     let prefs = settings::Prefs::load();
-    let cfg = &prefs.assistant;
+    let mut cfg = prefs.assistant.clone();
+    if cfg.provider == assistente::Provider::Nenhum || !cfg.chosen {
+        assistente::auto_choose(&mut cfg, &assistente::detect());
+    }
+    let cfg = &cfg;
     cfg.ready()?;
     let info = ffmpeg::probe(file, &[])?;
     let frames = assistente::frames(file, &info)?;
-    let text = assistente::user_prompt(&info, None, &prefs.last, wish, &extra::list());
+    let text = assistente::user_prompt(&info, None, &prefs.last, wish);
     println!("Perguntando a {} ({} quadros)…", cfg.provider.label(), frames.len());
     let reply = assistente::apply(&prefs.last, &assistente::ask(cfg, &frames, &text)?)?;
     println!("Explicação: {}", reply.explanation);

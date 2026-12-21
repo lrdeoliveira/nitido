@@ -119,6 +119,13 @@ pub struct Config {
     pub model: String,
     /// Endereço da API; vazio = o padrão do provedor.
     pub url: String,
+    /// A pessoa escolheu o provedor: a procura automática não troca mais.
+    /// Falta no arquivo (preferências da 1.2) = escolhido, para não trocar o que já estava configurado.
+    #[serde(default = "yes")]
+    pub chosen: bool,
+}
+fn yes() -> bool {
+    true
 }
 
 impl Config {
@@ -128,12 +135,94 @@ impl Config {
     }
     pub fn ready(&self) -> Result<(), String> {
         match self.provider {
-            Provider::Nenhum => Err("Escolha um provedor de IA nas configurações do assistente.".into()),
+            Provider::Nenhum => Err("Nenhuma IA escolhida. Instale o Claude Code, o Codex ou o Ollama, ou configure uma API no assistente.".into()),
             p if p.is_cli() => cli_path(p).map(|_| ()).ok_or_else(|| format!("O programa {} não foi encontrado neste computador. Instale e entre na sua conta.", p.short())),
             Provider::Compativel if self.base().is_empty() => Err("Informe o endereço da API.".into()),
             p if p.needs_key() && p != Provider::Compativel && key(p).is_none() => Err(format!("Falta a chave da API ({}).", p.short())),
             p if !p.is_cli() && self.model.trim().is_empty() => Err(format!("Escolha o modelo ({}): use o botão Buscar modelos.", p.short())),
             _ => Ok(()),
+        }
+    }
+}
+
+// ---------- procura automática ----------
+
+/// Uma IA encontrada neste computador.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub provider: Provider,
+    /// O que foi encontrado, em palavras simples.
+    pub detail: String,
+    /// Modelo sugerido (Ollama: o primeiro que enxerga imagens).
+    pub model: String,
+    /// Dá para usar já (no Ollama, só com um modelo que enxerga imagens).
+    pub usable: bool,
+}
+
+/// Partes do nome de modelos do Ollama que enxergam imagens.
+const OLLAMA_VISION: &[&str] = &["vl", "llava", "vision", "gemma3", "minicpm-v", "moondream", "llama4", "mistral-small3", "granite3.2-vision"];
+
+fn ollama_models(base: &str) -> Option<Vec<String>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_millis(1500))).build().into();
+    let root = base.trim_end_matches('/').trim_end_matches("/v1");
+    let mut r = agent.get(&format!("{root}/api/tags")).call().ok()?;
+    let v: Value = serde_json::from_str(&r.body_mut().read_to_string().ok()?).ok()?;
+    Some(v["models"].as_array()?.iter().filter_map(|m| m["name"].as_str().map(String::from)).collect())
+}
+
+/// Procura as IAs que já estão neste computador: Claude Code e Codex instalados, Ollama rodando
+/// e chaves de API guardadas no cofre ou em variáveis. Não manda nada para fora e não gasta crédito.
+pub fn detect() -> Vec<Found> {
+    let mut out = vec![];
+    for p in [Provider::ClaudeCode, Provider::CodexCli] {
+        if cli_path(p).is_some() {
+            let name = if p == Provider::ClaudeCode { "Claude Code" } else { "Codex" };
+            out.push(Found { provider: p, detail: format!("{name} instalado · usa a sua assinatura"), model: String::new(), usable: true });
+        }
+    }
+    let ollama = std::env::var("OLLAMA_HOST").ok().filter(|h| !h.trim().is_empty()).map(|h| if h.starts_with("http") { h } else { format!("http://{h}") }).unwrap_or_else(|| "http://localhost:11434".into());
+    if let Some(models) = ollama_models(&ollama) {
+        let vision: Vec<&String> = models.iter().filter(|m| OLLAMA_VISION.iter().any(|v| m.to_lowercase().contains(v))).collect();
+        out.push(match vision.first() {
+            Some(m) => Found { provider: Provider::Ollama, detail: format!("Ollama rodando · grátis · {} modelo(s) que enxergam imagens", vision.len()), model: (*m).clone(), usable: true },
+            None => Found { provider: Provider::Ollama, detail: "Ollama rodando, mas sem modelo que enxerga imagens (baixe o qwen2.5vl ou o llava)".into(), model: String::new(), usable: false },
+        });
+    }
+    for p in [Provider::Anthropic, Provider::OpenAi, Provider::Gemini, Provider::OpenRouter] {
+        if let Some(w) = key_source(p) {
+            out.push(Found { provider: p, detail: format!("chave {w} · cobra por uso (US$)"), model: String::new(), usable: true });
+        }
+    }
+    out
+}
+
+/// O que a procura escolhe sozinha: só o que é de graça ou já pago pela assinatura.
+/// APIs que cobram por uso aparecem na lista, mas só entram com a escolha da pessoa.
+pub fn auto_pick(found: &[Found]) -> Option<&Found> {
+    [Provider::ClaudeCode, Provider::CodexCli, Provider::Ollama].iter().find_map(|p| found.iter().find(|f| f.provider == *p && f.usable))
+}
+
+/// Escolhe sozinho quando a pessoa ainda não escolheu e a IA atual não existe mais (ou nenhuma está escolhida).
+/// Preferências antigas com um provedor já configurado contam como escolha da pessoa.
+pub fn auto_choose(cfg: &mut Config, found: &[Found]) {
+    let current_ok = cfg.provider != Provider::Nenhum && (cfg.chosen || found.iter().any(|f| f.provider == cfg.provider && f.usable));
+    if current_ok {
+        return;
+    }
+    if let Some(f) = auto_pick(found) {
+        cfg.use_found(f);
+    }
+}
+
+impl Config {
+    /// Usa uma IA encontrada (mantém o modelo se ela já era a escolhida).
+    pub fn use_found(&mut self, f: &Found) {
+        if self.provider != f.provider {
+            self.provider = f.provider;
+            self.model = f.model.clone();
+            self.url.clear();
+        } else if self.model.trim().is_empty() {
+            self.model = f.model.clone();
         }
     }
 }
@@ -447,7 +536,7 @@ pub fn frames(path: &Path, info: &Info) -> Result<Vec<Vec<u8>>, String> {
 const FIELDS: &str = r#"- size: "Original" | "X2" | "X4" | "Hd" | "Fhd" | "Qhd" | "Uhd" | "Dci" | "K8" (tamanho final; Uhd = 4K)
 - fit: "Manter" | "Barras" | "Preencher" | "Esticar"
 - enhance: true|false (melhoria de imagem por IA)
-- model: "Realista" | "Animacao" | "Rapido" (Rapido não usa IA){ADDED}
+- model: "Realista" | "Animacao" | "Rapido" (Rapido não usa IA)
 - tuning: "Auto" | "Relativo" | "Manual"
 - manual: {"compression","detail","sharpen","noise","dehalo","antialias","recover"} de 0 a 100 (vale com tuning Manual; detail 50 é natural)
 - relative: os mesmos sete, de -100 a 100, somados aos valores medidos (vale com tuning Relativo)
@@ -462,7 +551,7 @@ const FIELDS: &str = r#"- size: "Original" | "X2" | "X4" | "Hd" | "Fhd" | "Qhd" 
 - codec: "H264" | "H265" | "H264Sw" | "H265Sw" | "ProRes" | "Av1" | "Vp9" | "DnxHr" | "Ffv1"; container: "Mp4" | "Mov" | "Mkv"; quality 0..100"#;
 
 const ALLOWED: &[&str] = &[
-    "size", "fit", "enhance", "model", "added", "tuning", "manual", "relative", "second", "second_model", "second_added", "second_strength", "scan", "double_rate", "crop", "stab", "stab_mode", "stab_strength",
+    "size", "fit", "enhance", "model", "tuning", "manual", "relative", "second", "second_model", "second_strength", "scan", "double_rate", "crop", "stab", "stab_mode", "stab_strength",
     "stab_rolling", "stab_passes", "deblur", "deblur_amount", "interp", "interp_model", "slow", "fps", "dedupe", "dedupe_sens", "grain", "grain_amount", "grain_size", "hdr", "hdr_peak", "hdr_exposure", "hdr_saturation",
     "codec", "container", "quality",
 ];
@@ -476,13 +565,7 @@ pub fn system_prompt() -> String {
         .into()
 }
 
-pub fn user_prompt(info: &Info, health: Option<&Health>, s: &Settings, wish: &str, added: &[crate::extra::Added]) -> String {
-    let added_txt = if added.is_empty() {
-        String::new()
-    } else {
-        let list: Vec<String> = added.iter().map(|a| format!("\"{}\" = {}", a.id, a.label())).collect();
-        format!(" | \"Adicionada\" (IA da pessoa; informe também added com um destes ids: {})", list.join(", "))
-    };
+pub fn user_prompt(info: &Info, health: Option<&Health>, s: &Settings, wish: &str) -> String {
     let current = serde_json::to_value(s).unwrap_or_default();
     let mut now = serde_json::Map::new();
     for k in ALLOWED {
@@ -507,7 +590,7 @@ pub fn user_prompt(info: &Info, health: Option<&Health>, s: &Settings, wish: &st
         if info.interlaced { "entrelaçado" } else { "progressivo" },
         if info.is_hdr() { "HDR" } else { "SDR" },
         3,
-        FIELDS.replace("{ADDED}", &added_txt),
+        FIELDS,
         Value::Object(now),
         if wish.trim().is_empty() { "deixe o vídeo com a melhor aparência possível, do jeito que você achar certo" } else { wish.trim() }
     )
@@ -603,11 +686,6 @@ fn clamp(s: &mut Settings) {
     s.hdr_exposure = s.hdr_exposure.clamp(-2.0, 2.0);
     s.hdr_saturation = s.hdr_saturation.clamp(-50.0, 50.0);
     s.quality = s.quality.clamp(0.0, 100.0);
-    for (m, id) in [(&mut s.model, &s.added), (&mut s.second_model, &s.second_added)] {
-        if *m == Model::Adicionada && crate::extra::find(id).is_none() {
-            *m = Model::Realista;
-        }
-    }
     s.fix();
 }
 
@@ -645,6 +723,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn automatic_choice_never_picks_a_paid_api() {
+        let f = |provider, usable| Found { provider, detail: String::new(), model: "m".into(), usable };
+        assert_eq!(auto_pick(&[f(Provider::OpenAi, true), f(Provider::Anthropic, true)]), None);
+        assert_eq!(auto_pick(&[f(Provider::OpenAi, true), f(Provider::Ollama, false)]), None);
+        assert_eq!(auto_pick(&[f(Provider::Anthropic, true), f(Provider::Ollama, true), f(Provider::CodexCli, true)]).unwrap().provider, Provider::CodexCli);
+        let mut c = Config::default();
+        c.use_found(&f(Provider::Ollama, true));
+        assert_eq!((c.provider, c.model.as_str()), (Provider::Ollama, "m"));
+        // A escolha da pessoa nunca é trocada.
+        let mut mine = Config { provider: Provider::Anthropic, chosen: true, ..Config::default() };
+        auto_choose(&mut mine, &[f(Provider::ClaudeCode, true)]);
+        assert_eq!(mine.provider, Provider::Anthropic);
+        let mut gone = Config { provider: Provider::Ollama, ..Config::default() };
+        auto_choose(&mut gone, &[f(Provider::CodexCli, true)]);
+        assert_eq!(gone.provider, Provider::CodexCli);
+        let old: Config = serde_json::from_str(r#"{"provider":"Anthropic","model":"x"}"#).unwrap();
+        assert!(old.chosen);
+    }
+
+    #[test]
     fn reply_is_read_checked_and_clamped() {
         let s = Settings::default();
         let text = "Claro! Aqui está:\n```json\n{\"ajustes\": {\"size\": \"Uhd\", \"manual\": {\"noise\": 250}, \"tuning\": \"Manual\", \"slow\": 3, \"stab\": true, \"stab_passes\": 9, \"codec\": \"Mpeg2\", \"rm\": \"-rf\"}, \"explicacao\": \"Levei para 4K e limpei o {granulado}.\"}\n```";
@@ -665,9 +763,8 @@ mod tests {
     #[test]
     fn prompt_lists_fields_and_current_values() {
         let info = Info { w: 640, h: 360, fps: 30.0, duration: 2.0, codec: "h264".into(), ..Default::default() };
-        let p = user_prompt(&info, None, &Settings::default(), "mais nítido", &[]);
+        let p = user_prompt(&info, None, &Settings::default(), "mais nítido");
         assert!(p.contains("640 × 360") && p.contains("mais nítido") && p.contains("\"size\"") && p.contains("stab_strength"));
-        assert!(!p.contains("{ADDED}"));
     }
 }
 
@@ -688,7 +785,7 @@ mod cofre {
     #[test]
     #[ignore]
     fn https_reaches_a_real_provider_without_key() {
-        let cfg = super::Config { provider: super::Provider::Compativel, model: String::new(), url: "https://api.openai.com/v1".into() };
+        let cfg = super::Config { provider: super::Provider::Compativel, model: String::new(), url: "https://api.openai.com/v1".into(), chosen: true };
         let e = super::models(&cfg).unwrap_err();
         assert!(e.contains("(401)"), "{e}");
     }

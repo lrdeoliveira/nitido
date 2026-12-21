@@ -291,45 +291,6 @@
    "estimated": true
   },
   {
-   "name": "tamanho do teste",
-   "group": "IAs adicionadas",
-   "value": "61x45",
-   "unit": "px",
-   "estimated": true
-  },
-  {
-   "name": "múltiplos testados",
-   "group": "IAs adicionadas",
-   "value": "1,2,4,8,16,32,64",
-   "estimated": true
-  },
-  {
-   "name": "escala máxima",
-   "group": "IAs adicionadas",
-   "value": 8,
-   "unit": "×",
-   "estimated": true
-  },
-  {
-   "name": "erro máximo aceito",
-   "group": "IAs adicionadas",
-   "value": 0.12,
-   "estimated": true
-  },
-  {
-   "name": "vantagem exigida da faixa 0 a 255",
-   "group": "IAs adicionadas",
-   "value": 0.5,
-   "estimated": true
-  },
-  {
-   "name": "bloco máximo",
-   "group": "IAs adicionadas",
-   "value": "512x512",
-   "unit": "px",
-   "estimated": true
-  },
-  {
    "name": "diferença máxima placa × processador",
    "group": "placa de vídeo",
    "value": 0.01,
@@ -412,6 +373,19 @@
    "value": "400 a 4000",
    "estimated": true,
    "unit": "nits"
+  },
+  {
+   "name": "limite da procura pelo Ollama",
+   "group": "assistente de IA",
+   "value": 1.5,
+   "estimated": true,
+   "unit": "s"
+  },
+  {
+   "name": "ordem da escolha automática",
+   "group": "assistente de IA",
+   "value": "Claude Code, Codex, Ollama",
+   "estimated": true
   }
  ]
 }

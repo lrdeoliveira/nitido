@@ -72,8 +72,8 @@ enum Msg {
     Still(u64, Result<(ColorImage, ColorImage), String>),
     Clip(u64, Box<Result<ClipFile, String>>),
     Sample(Result<PathBuf, String>),
-    /// IA adicionada (`true` quando era para a segunda passada).
-    AiAdded(bool, Result<crate::extra::Added, String>),
+    /// IAs encontradas neste computador.
+    Detected(Vec<crate::assistente::Found>),
     /// Resposta do assistente para o vídeo `id`, com os ajustes de antes do pedido.
     Assistant(u64, Settings, Result<crate::assistente::Reply, String>),
     Models(Result<Vec<String>, String>),
@@ -89,6 +89,8 @@ struct Helper {
     last: Option<(u64, String, Settings)>,
     models: Vec<String>,
     fetching: bool,
+    found: Vec<crate::assistente::Found>,
+    detecting: bool,
     key: String,
     note: Option<(String, bool)>,
 }
@@ -129,7 +131,7 @@ pub struct App {
     toast: Option<(String, bool, Instant)>,
     show_prefs: bool,
     show_credits: bool,
-    adding_ai: bool,
+    credits_search: String,
     helper: Helper,
     naming: Option<String>,
     closing: bool,
@@ -226,7 +228,7 @@ impl App {
             toast: None,
             show_prefs: false,
             show_credits: false,
-            adding_ai: false,
+            credits_search: String::new(),
             helper: Helper::default(),
             naming: None,
             closing: false,
@@ -239,6 +241,7 @@ impl App {
             script,
         };
         app.import(files, &ctx);
+        app.detect(&ctx);
         app
     }
 
@@ -303,20 +306,6 @@ impl App {
     }
 
     /// Escolhe um arquivo ONNX e testa em segundo plano.
-    fn add_ai(&mut self, ctx: &egui::Context, second: bool) {
-        if self.adding_ai {
-            return;
-        }
-        let Some(f) = rfd::FileDialog::new().add_filter("IA de imagem (ONNX)", &["onnx"]).set_title("Escolha uma IA de imagem").pick_file() else { return };
-        self.adding_ai = true;
-        self.say("Testando a IA…", false);
-        let (tx, ctx) = (self.tx.clone(), ctx.clone());
-        std::thread::spawn(move || {
-            let _ = tx.send(Msg::AiAdded(second, crate::extra::add(&f)));
-            ctx.request_repaint();
-        });
-    }
-
     /// Manda o vídeo atual e o pedido ao provedor escolhido. Só acontece com o clique da pessoa.
     fn ask_assistant(&mut self, ctx: &egui::Context) {
         let cfg = self.prefs.assistant.clone();
@@ -330,12 +319,25 @@ impl App {
             return;
         }
         let (id, path, info, s) = (m.id, m.path.clone(), m.info.clone(), m.s.clone());
-        let text = crate::assistente::user_prompt(&info, m.health.as_ref(), &s, &self.helper.wish, &crate::extra::list());
+        let text = crate::assistente::user_prompt(&info, m.health.as_ref(), &s, &self.helper.wish);
         self.helper.busy = Some(id);
         let (tx, ctx) = (self.tx.clone(), ctx.clone());
         std::thread::spawn(move || {
             let r = crate::assistente::frames(&path, &info).and_then(|f| crate::assistente::ask(&cfg, &f, &text)).and_then(|t| crate::assistente::apply(&s, &t));
             let _ = tx.send(Msg::Assistant(id, s, r));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Procura as IAs instaladas, sem travar a janela.
+    fn detect(&mut self, ctx: &egui::Context) {
+        if self.helper.detecting {
+            return;
+        }
+        self.helper.detecting = true;
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Detected(crate::assistente::detect()));
             ctx.request_repaint();
         });
     }
@@ -395,32 +397,6 @@ impl App {
                     self.importing -= 1;
                     self.import(vec![p], ctx);
                 }
-                Msg::AiAdded(second, r) => {
-                    self.adding_ai = false;
-                    match r {
-                        Ok(a) => {
-                            let pick = |s: &mut Settings| {
-                                if second {
-                                    s.second_model = Model::Adicionada;
-                                    s.second_added = a.id.clone();
-                                } else {
-                                    s.model = Model::Adicionada;
-                                    s.added = a.id.clone();
-                                    s.enhance = true;
-                                }
-                            };
-                            match self.current_mut() {
-                                Some(m) => pick(&mut m.s),
-                                None => pick(&mut self.prefs.last),
-                            }
-                            if !self.test {
-                                self.prefs.save();
-                            }
-                            self.say(format!("IA adicionada: {}", a.label()), false);
-                        }
-                        Err(e) => self.say(e, true),
-                    }
-                }
                 Msg::Assistant(id, before, r) => {
                     self.helper.busy = None;
                     match r {
@@ -442,6 +418,13 @@ impl App {
                         }
                         Err(e) => self.say(e, true),
                     }
+                }
+                Msg::Detected(found) => {
+                    self.helper.detecting = false;
+                    let cfg = &mut self.prefs.assistant;
+                    // Escolhe sozinho só se a pessoa ainda não escolheu, e nunca uma API que cobra por uso.
+                    crate::assistente::auto_choose(cfg, &found);
+                    self.helper.found = found;
                 }
                 Msg::Models(r) => {
                     self.helper.fetching = false;
@@ -1183,7 +1166,6 @@ impl App {
         let h = ui.available_height() - foot;
         let mut s = self.current().map_or_else(|| self.prefs.last.clone(), |m| m.s.clone());
         let was = s.clone();
-        let mut add = None;
         ui.scope_builder(egui::UiBuilder::new().max_rect(Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), h))), |ui| {
             let mut area = ScrollArea::vertical().auto_shrink([false, false]);
             if let Some(y) = self.roll {
@@ -1195,7 +1177,7 @@ impl App {
                 self.assistant_card(ui, &mut s);
                 let m = self.current();
                 let auto = m.map_or(Tune::default(), |m| m.auto);
-                add = panels(ui, &mut s, m.map(|m| &m.info), &auto, m.is_some_and(|m| m.analyzed));
+                panels(ui, &mut s, m.map(|m| &m.info), &auto, m.is_some_and(|m| m.analyzed));
                 self.file_panel(ui, &mut s);
                 ui.add_space(8.0);
             });
@@ -1216,9 +1198,6 @@ impl App {
             if let Some(m) = again.and_then(|id| self.media.iter().find(|m| m.id == id)) {
                 self.analyze(m, &ctx);
             }
-        }
-        if let Some(second) = add {
-            self.add_ai(&ctx, second);
         }
         // Rodapé: resumo e exportação, sempre à vista.
         let r = ui.available_rect_before_wrap();
@@ -1256,12 +1235,12 @@ impl App {
         }
     }
 
-    /// Cartão do assistente: a pessoa escreve o que quer e a IA escolhida devolve os ajustes.
+    /// Cartão do assistente: mostra a IA encontrada no computador e o campo do pedido.
     fn assistant_card(&mut self, ui: &mut Ui, s: &mut Settings) {
+        use crate::assistente::Provider;
         let ctx = ui.ctx().clone();
-        let p = self.prefs.assistant.provider;
         let id = self.current().map(|m| m.id);
-        let mut ask = false;
+        let (mut ask, mut search) = (false, false);
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(heading("Assistente de IA")).on_hover_text("Uma IA olha três quadros do vídeo e escolhe os ajustes pelo seu pedido.");
@@ -1269,23 +1248,61 @@ impl App {
                     if ui.small_button("Configurar").clicked() {
                         self.helper.show = true;
                     }
-                    if p != crate::assistente::Provider::Nenhum {
-                        ui.label(RichText::new(p.short()).size(11.5).color(if p.cost().paid { ACCENT } else { GOOD }));
-                    }
                 });
             });
-            if p == crate::assistente::Provider::Nenhum {
-                ui.label(muted("Escolha o Claude, o Codex ou outra IA para ajustar o vídeo pelo que você pedir."));
-                if ui.button("Escolher a IA…").clicked() {
-                    self.helper.show = true;
-                }
-                return;
+            // Qual IA: as encontradas neste computador, mais a escolhida à mão.
+            let cfg = &mut self.prefs.assistant;
+            let now = cfg.provider;
+            let mut list: Vec<crate::assistente::Found> = self.helper.found.iter().filter(|f| f.usable).cloned().collect();
+            if now != Provider::Nenhum && !list.iter().any(|f| f.provider == now) {
+                list.push(crate::assistente::Found { provider: now, detail: "configurada por você".into(), model: cfg.model.clone(), usable: true });
             }
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("IA").size(12.5));
+                if self.helper.detecting {
+                    ui.spinner();
+                    ui.label(muted("Procurando IAs instaladas…"));
+                } else if list.is_empty() {
+                    ui.label(RichText::new("Nenhuma IA encontrada neste computador").size(12.0).color(MUTED));
+                } else {
+                    let shown = if now == Provider::Nenhum { "Escolha".to_string() } else { now.label().to_string() };
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        egui::ComboBox::from_id_salt("ia-do-assistente").width(250.0).selected_text(shown).show_ui(ui, |ui| {
+                            for f in &list {
+                                let color = if f.provider.cost().paid { ACCENT } else { GOOD };
+                                let text = RichText::new(f.provider.label()).color(color);
+                                if ui.selectable_label(f.provider == now, text).on_hover_text(&f.detail).clicked() {
+                                    cfg.use_found(f);
+                                    cfg.chosen = true;
+                                }
+                            }
+                            ui.separator();
+                            if ui.selectable_label(false, "Procurar de novo").clicked() {
+                                search = true;
+                            }
+                            if ui.selectable_label(false, "Outra IA ou chave de API…").clicked() {
+                                self.helper.show = true;
+                            }
+                        });
+                    });
+                }
+            });
+            let p = cfg.provider;
+            if p != Provider::Nenhum {
+                ui.label(RichText::new(p.cost().text).size(11.0).color(if p.cost().paid { ACCENT } else { MUTED }));
+            } else if !self.helper.detecting {
+                ui.label(muted("Instale o Claude Code, o Codex ou o Ollama e clique em Procurar de novo, ou use uma chave de API em Configurar."));
+                if ui.small_button("Procurar de novo").clicked() {
+                    search = true;
+                }
+            }
+            ui.add_space(2.0);
+            ui.label(RichText::new("O que você quer?").size(12.5));
             ui.add(egui::TextEdit::multiline(&mut self.helper.wish).desired_rows(2).desired_width(f32::INFINITY).hint_text("Ex.: tire o ruído sem perder a pele e deixe em 4K"));
             let busy = self.helper.busy.is_some();
             ui.horizontal(|ui| {
-                let label = if busy { format!("{} está olhando o vídeo…", p.short()) } else { format!("Ajustar com {}", p.short()) };
-                ask = primary(ui, &label, vec2(196.0, 30.0), id.is_some() && !busy).clicked();
+                let label = if busy { format!("{} está olhando o vídeo…", p.short()) } else if p == Provider::Nenhum { "Ajustar com IA".into() } else { format!("Ajustar com {}", p.short()) };
+                ask = primary(ui, &label, vec2(196.0, 30.0), id.is_some() && !busy && p != Provider::Nenhum).clicked();
                 if busy {
                     ui.spinner();
                 }
@@ -1305,6 +1322,9 @@ impl App {
                 }
             }
         });
+        if search {
+            self.detect(&ctx);
+        }
         if ask {
             self.ask_assistant(&ctx);
         }
@@ -1407,7 +1427,6 @@ impl App {
 
     fn dialogs(&mut self, ctx: &egui::Context) {
         if self.show_prefs {
-            let (mut remove, mut add_now) = (None::<String>, false);
             let r = dialog(Id::unique("preferencias")).show(ctx, |ui| {
                 ui.set_width(420.0);
                 ui.label(RichText::new("Preferências").font(FontId::new(18.0, bold())));
@@ -1424,47 +1443,17 @@ impl App {
                 });
                 self.prefs.suffix.retain(|c| !"/:\\%".contains(c));
                 ui.add_space(8.0);
-                ui.label(RichText::new("IAs adicionadas").font(FontId::new(13.0, bold())));
-                let list = crate::extra::list();
-                if list.is_empty() {
-                    ui.label(muted("Nenhuma ainda. Você pode adicionar IAs de ampliação ou limpeza de imagem no formato ONNX."));
-                }
-                for a in &list {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(a.label()).size(12.5)).on_hover_text(format!("{:.0} MB", a.megabytes));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.small_button("Remover").clicked() {
-                                remove = Some(a.id.clone());
-                            }
-                        });
-                    });
-                }
-                ui.horizontal(|ui| {
-                    if ui.button("Adicionar IA…").clicked() {
-                        add_now = true;
-                    }
-                    if ui.button("Assistente de IA…").on_hover_text("Claude, Codex e outras IAs que escolhem os ajustes pelo seu pedido.").clicked() {
-                        self.helper.show = true;
-                    }
-                });
-                ui.label(muted("Use só IAs que você tem o direito de usar."));
-                ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui.button("Créditos e licenças").clicked() {
                         self.show_credits = true;
+                    }
+                    if ui.button("Assistente de IA…").clicked() {
+                        self.helper.show = true;
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| primary(ui, "Pronto", vec2(90.0, 30.0), true).clicked()).inner
                 })
                 .inner
             });
-            if let Some(id) = remove {
-                if let Err(e) = crate::extra::remove(&id) {
-                    self.say(e, true);
-                }
-            }
-            if add_now {
-                self.add_ai(ctx, false);
-            }
             if r.inner || r.should_close() && !self.show_credits {
                 self.show_prefs = false;
                 if !self.test {
@@ -1477,19 +1466,10 @@ impl App {
         }
         if self.show_credits {
             let r = dialog(Id::unique("creditos")).show(ctx, |ui| {
-                ui.set_width(560.0);
+                ui.set_width(640.0);
                 ui.label(RichText::new("Créditos e licenças").font(FontId::new(18.0, bold())));
-                ui.label(muted("O Nítido usa estes trabalhos abertos: Real-ESRGAN (ampliação), RIFE (movimento), ONNX Runtime, FFmpeg, egui e a fonte Inter."));
-                ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
-                    for (n, t) in [
-                        ("Real-ESRGAN", include_str!("../models/LICENCA-ampliacao.txt")),
-                        ("RIFE", include_str!("../models/LICENCA-interpolacao.txt")),
-                        ("Inter", include_str!("../fonts/LICENCA-Inter.txt")),
-                    ] {
-                        ui.label(heading(n));
-                        ui.label(RichText::new(t).size(11.0).color(MUTED));
-                    }
-                });
+                crate::creditos::show(ui, &mut self.credits_search);
+                ui.add_space(6.0);
                 primary(ui, "Fechar", vec2(90.0, 30.0), true).clicked()
             });
             if r.inner || r.should_close() {
@@ -1560,12 +1540,48 @@ impl App {
 
     fn assistant_dialog(&mut self, ctx: &egui::Context) {
         use crate::assistente::{self as a, Provider};
-        let mut fetch = false;
+        let (mut fetch, mut search) = (false, false);
         let r = dialog(Id::unique("assistente")).show(ctx, |ui| {
             ui.set_width(480.0);
             ui.label(RichText::new("Assistente de IA").font(FontId::new(18.0, bold())));
             ui.label(muted("Você escreve o que quer e a IA escolhida olha o vídeo e muda os ajustes. Você pode desfazer."));
             ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Encontradas neste computador").font(FontId::new(13.0, bold())));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.add_enabled(!self.helper.detecting, egui::Button::new("Procurar de novo")).clicked() {
+                        search = true;
+                    }
+                    if self.helper.detecting {
+                        ui.spinner();
+                    }
+                });
+            });
+            if self.helper.found.is_empty() && !self.helper.detecting {
+                ui.label(muted("Nenhuma. O Nítido procura o Claude Code, o Codex, o Ollama rodando e chaves de API guardadas."));
+            }
+            let mut pick = None;
+            for f in &self.helper.found {
+                ui.horizontal(|ui| {
+                    let color = if !f.usable { MUTED } else if f.provider.cost().paid { ACCENT } else { GOOD };
+                    ui.label(RichText::new(f.provider.label()).size(12.5).color(color)).on_hover_text(&f.detail);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let on = self.prefs.assistant.provider == f.provider;
+                        if f.usable && ui.add_enabled(!on, egui::Button::new(if on { "Em uso" } else { "Usar" }).small()).clicked() {
+                            pick = Some(f.clone());
+                        }
+                    });
+                });
+                ui.label(RichText::new(&f.detail).size(11.0).color(MUTED));
+            }
+            if let Some(f) = pick {
+                self.prefs.assistant.use_found(&f);
+                self.prefs.assistant.chosen = true;
+                self.helper.models.clear();
+                self.helper.note = None;
+            }
+            ui.add_space(6.0);
+            ui.label(RichText::new("Escolher à mão").font(FontId::new(13.0, bold())));
             let cfg = &mut self.prefs.assistant;
             let before = cfg.provider;
             egui::ComboBox::from_label("Provedor").width(300.0).selected_text(cfg.provider.label()).show_ui(ui, |ui| {
@@ -1574,6 +1590,7 @@ impl App {
                 }
             });
             if cfg.provider != before {
+                cfg.chosen = true;
                 cfg.model.clear();
                 cfg.url.clear();
                 self.helper.models.clear();
@@ -1656,6 +1673,9 @@ impl App {
         });
         if fetch {
             self.fetch_models(ctx);
+        }
+        if search {
+            self.detect(ctx);
         }
         if r.inner || r.should_close() {
             self.helper.show = false;
@@ -1773,10 +1793,14 @@ impl App {
             }
             "preferencias" => self.show_prefs = true,
             "rolar" => self.roll = v.parse().ok(),
-            "creditos" => self.show_credits = true,
+            "creditos" => {
+                self.show_credits = true;
+                self.credits_search = v.into();
+            }
             "assistente" => {
                 if let Ok(p) = serde_json::from_value(serde_json::Value::String(v.into())) {
                     self.prefs.assistant.provider = p;
+                    self.prefs.assistant.chosen = true;
                 }
             }
             "assistente_tela" => self.helper.show = true,
@@ -1969,49 +1993,13 @@ fn card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// Modelo de melhoria: os do Nítido, as IAs adicionadas e o pedido de adicionar outra.
-fn model_pick(ui: &mut Ui, name: &str, model: &mut Model, added: &mut String) -> bool {
-    let list = crate::extra::list();
-    let shown = match *model {
-        Model::Adicionada => list.iter().find(|a| a.id == *added).map_or("IA não encontrada".into(), |a| a.label()),
-        m => m.label().to_string(),
-    };
-    let mut want = false;
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(name).size(12.5));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            egui::ComboBox::from_id_salt(name).width(168.0).selected_text(shown).show_ui(ui, |ui| {
-                for m in [Model::Realista, Model::Animacao] {
-                    if ui.selectable_label(*model == m, m.label()).clicked() {
-                        *model = m;
-                    }
-                }
-                for a in &list {
-                    let on = *model == Model::Adicionada && *added == a.id;
-                    if ui.selectable_label(on, a.label()).on_hover_text(format!("IA adicionada por você · {:.0} MB", a.megabytes)).clicked() {
-                        *model = Model::Adicionada;
-                        *added = a.id.clone();
-                    }
-                }
-                if ui.selectable_label(*model == Model::Rapido, Model::Rapido.label()).clicked() {
-                    *model = Model::Rapido;
-                }
-                ui.separator();
-                if ui.selectable_label(false, "Adicionar IA…").on_hover_text("Use outra IA de ampliação ou limpeza de imagem, no formato ONNX.").clicked() {
-                    want = true;
-                }
-            });
-        });
-    });
-    if *model == Model::Adicionada && !list.iter().any(|a| a.id == *added) {
-        ui.label(RichText::new("Esta IA foi removida. Escolha outro modelo.").size(12.0).color(BAD));
-    }
-    want
+/// Modelo de melhoria.
+fn model_pick(ui: &mut Ui, name: &str, model: &mut Model) {
+    pick(ui, name, model, &[Model::Realista, Model::Animacao, Model::Rapido], |m| m.label());
 }
 
-/// Os blocos de ajuste. Devolve `Some(segunda passada?)` quando a pessoa pede para adicionar uma IA.
-fn panels(ui: &mut Ui, s: &mut Settings, info: Option<&Info>, auto: &Tune, analyzed: bool) -> Option<bool> {
-    let mut add = None;
+/// Os blocos de ajuste.
+fn panels(ui: &mut Ui, s: &mut Settings, info: Option<&Info>, auto: &Tune, analyzed: bool) {
     let pct = |v: f32| format!("{v:.0}");
     let signed = |v: f32| if v > 0.5 { format!("+{v:.0}") } else { format!("{v:.0}") };
 
@@ -2034,12 +2022,7 @@ fn panels(ui: &mut Ui, s: &mut Settings, info: Option<&Info>, auto: &Tune, analy
 
     let mut on = s.enhance;
     section(ui, "Melhoria de imagem", "Recria detalhe e limpa defeitos com redes neurais.", &mut on, |ui| {
-        if model_pick(ui, "Modelo", &mut s.model, &mut s.added) {
-            add = Some(false);
-        }
-        if s.model == Model::Adicionada {
-            ui.label(muted("IA adicionada por você. O controle de ruído age só no acabamento."));
-        }
+        model_pick(ui, "Modelo", &mut s.model);
         let w = ui.available_width();
         segmented(ui, &mut s.tuning, &Tuning::ALL.iter().map(|t| (*t, t.label())).collect::<Vec<_>>(), w);
         if s.tuning != Tuning::Manual {
@@ -2083,9 +2066,7 @@ fn panels(ui: &mut Ui, s: &mut Settings, info: Option<&Info>, auto: &Tune, analy
         ui.separator();
         toggle_row(ui, "Segunda passada", "Limpa primeiro e amplia depois, com outro modelo. Demora o dobro.", &mut s.second);
         if s.second {
-            if model_pick(ui, "Segundo modelo", &mut s.second_model, &mut s.second_added) {
-                add = Some(true);
-            }
+            model_pick(ui, "Segundo modelo", &mut s.second_model);
             slider(ui, "Força da segunda passada", "", &mut s.second_strength, 0.0..=100.0, 50.0, true, pct);
         }
     });
@@ -2171,5 +2152,4 @@ fn panels(ui: &mut Ui, s: &mut Settings, info: Option<&Info>, auto: &Tune, analy
             s.crop = [0.0; 4];
         }
     });
-    add
 }

@@ -15,7 +15,23 @@ macro_rules! options {
 }
 
 options!(Scan { Progressivo = "Progressivo", Entrelacado = "Entrelaçado", Telecine = "Telecinado (filme em TV)" });
-options!(Model { Realista = "Realista (IA)", Animacao = "Animação (IA)", Rapido = "Rápido (sem IA)", Adicionada = "IA adicionada" });
+/// Modelo de melhoria. Preferências antigas com "Adicionada" (recurso retirado na 1.3) voltam para Realista.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Model {
+    #[serde(alias = "Adicionada")]
+    Realista,
+    Animacao,
+    Rapido,
+}
+impl Model {
+    pub fn label(self) -> &'static str {
+        match self {
+            Model::Realista => "Realista (IA)",
+            Model::Animacao => "Animação (IA)",
+            Model::Rapido => "Rápido (sem IA)",
+        }
+    }
+}
 options!(Tuning { Auto = "Auto", Relativo = "Relativo", Manual = "Manual" });
 options!(StabMode { AutoCorte = "Corte automático", QuadroInteiro = "Quadro inteiro" });
 options!(Interp { Fluxo = "Fluxo (IA)", Mistura = "Mistura", Repetir = "Repetir quadros" });
@@ -135,9 +151,6 @@ pub struct Settings {
     pub second: bool,
     pub second_model: Model,
     pub second_strength: f32,
-    /// Qual IA adicionada pela pessoa, quando o modelo é `Adicionada`.
-    pub added: String,
-    pub second_added: String,
 
     pub grain: bool,
     pub grain_amount: f32,
@@ -188,8 +201,6 @@ impl Default for Settings {
             second: false,
             second_model: Model::Realista,
             second_strength: 50.0,
-            added: String::new(),
-            second_added: String::new(),
             grain: false,
             grain_amount: 20.0,
             grain_size: 1.5,
@@ -374,6 +385,11 @@ mod tests {
         assert_eq!(s(Size::Fhd, Fit::Preencher).layout(640, 480), Layout { scaled: (1920, 1440), canvas: (1920, 1080) });
         assert_eq!(s(Size::Uhd, Fit::Manter).layout(1080, 1920).canvas, (2160, 3840));
         assert_eq!(s(Size::X2, Fit::Manter).layout(853, 480).canvas, (1706, 960));
+    }
+    #[test]
+    fn old_preferences_with_added_ai_still_open() {
+        let s: Settings = serde_json::from_str(r#"{"model":"Adicionada","added":"ia-123","second_model":"Animacao","second_added":""}"#).unwrap();
+        assert_eq!((s.model, s.second_model), (Model::Realista, Model::Animacao));
     }
     #[test]
     fn presets_are_valid() {
