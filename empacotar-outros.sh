@@ -13,6 +13,9 @@ cd "$(dirname "$0")"
 F=${NITIDO_FERRAMENTAS:?defina NITIDO_FERRAMENTAS com a pasta de ferramentas (veja o começo deste script)}
 . "$F/env.sh"
 export PATH="$F/zb/cargo-zigbuild-aarch64-apple-darwin:$PATH"
+# Tira os caminhos deste computador de dentro do programa: as mensagens de erro guardam o caminho
+# de cada arquivo de código, o que exporia o nome do usuário e das pastas no programa publicado.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=nitido --remap-path-prefix=$F=ferramentas"
 V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 
 SO=${SO:-todos}

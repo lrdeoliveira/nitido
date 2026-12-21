@@ -2,6 +2,9 @@
 # Monta o Nítido.app em app/dist a partir do programa compilado.
 set -e
 cd "$(dirname "$0")"
+# Tira os caminhos deste computador de dentro do programa: as mensagens de erro guardam o caminho
+# de cada arquivo de código, o que exporia o nome do usuário e das pastas no programa publicado.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=nitido"
 cargo build --release
 A="dist/Nítido.app/Contents"
 mkdir -p "$A/MacOS" "$A/Resources" dist/icone.iconset
