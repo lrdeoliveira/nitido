@@ -64,6 +64,7 @@ fn icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result {
+    log_panics();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|x| x.starts_with("--")) {
         os::attach_console();
@@ -161,6 +162,24 @@ fn adjust(file: &std::path::Path, wish: &str) -> Result<(), String> {
     }
     println!("{}", serde_json::to_string(&reply.settings).map_err(|e| e.to_string())?);
     Ok(())
+}
+
+/// Guarda a mensagem de qualquer erro interno em "erros.log", na pasta de dados, para o diagnóstico.
+fn log_panics() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let f = os::data_dir().join("erros.log");
+        if let Some(d) = f.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let text = format!("[{when}] Nítido {}: {info}\n{}\n", env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::force_capture());
+        if let Ok(mut o) = std::fs::OpenOptions::new().create(true).append(true).open(&f) {
+            use std::io::Write;
+            let _ = o.write_all(text.as_bytes());
+        }
+        default(info);
+    }));
 }
 
 fn options(quiet: bool, renderer: eframe::Renderer) -> eframe::NativeOptions {

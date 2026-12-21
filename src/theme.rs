@@ -25,6 +25,53 @@ pub fn muted(t: impl Into<String>) -> RichText {
     RichText::new(t).size(12.0).color(MUTED)
 }
 
+/// Dica que aparece quando o ponteiro para sobre um controle.
+///
+/// Desenhada direto numa camada da frente, sem abrir uma janelinha do egui: a
+/// janelinha de dica derrubava o programa no Mac quando a acessibilidade
+/// estava ligada (por exemplo, com um leitor de tela ou outro programa lendo a
+/// interface). O texto também vai para a descrição do controle, para quem usa
+/// leitor de tela.
+pub trait Dica {
+    fn dica(self, text: impl Into<String>) -> Self;
+}
+impl Dica for Response {
+    fn dica(self, text: impl Into<String>) -> Self {
+        let text: String = text.into();
+        if text.is_empty() {
+            return self;
+        }
+        let ctx = self.ctx.clone();
+        let _ = ctx.accesskit_node_builder(self.id, |n| n.set_description(text.clone()));
+        if !self.hovered() || ctx.dragged_id().is_some() || ctx.input(|i| i.pointer.any_down()) {
+            return self;
+        }
+        const WAIT: f32 = 0.5;
+        let still = ctx.input(|i| i.pointer.time_since_last_movement());
+        if still < WAIT {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f32(WAIT - still + 0.01));
+            return self;
+        }
+        let Some(at) = ctx.pointer_hover_pos() else { return self };
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("nitido_dica")));
+        let galley = painter.layout(text, FontId::proportional(12.5), TEXT, 300.0);
+        let pad = vec2(8.0, 6.0);
+        let size = galley.size() + pad * 2.0;
+        let screen = ctx.content_rect().shrink(4.0);
+        let mut min = at + vec2(12.0, 18.0);
+        if min.x + size.x > screen.right() {
+            min.x = (screen.right() - size.x).max(screen.left());
+        }
+        if min.y + size.y > screen.bottom() {
+            min.y = (at.y - size.y - 8.0).max(screen.top());
+        }
+        let rect = Rect::from_min_size(min, size);
+        painter.rect(rect, CornerRadius::same(6), FIELD, Stroke::new(1.0, LINE), StrokeKind::Inside);
+        painter.galley(rect.min + pad, galley, TEXT);
+        self
+    }
+}
+
 pub fn install(ctx: &egui::Context) {
     let mut f = egui::FontDefinitions::default();
     f.font_data.insert("inter".into(), Arc::new(egui::FontData::from_static(include_bytes!("../fonts/Inter-Regular.ttf"))));
@@ -132,7 +179,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
 /// Linha com nome, valor e barra deslizante. Duplo clique volta ao valor padrão.
 pub fn slider(ui: &mut Ui, name: &str, hint: &str, v: &mut f32, range: std::ops::RangeInclusive<f32>, default: f32, enabled: bool, show: impl Fn(f32) -> String) -> bool {
     let w = ui.available_width();
-    let (rect, mut r) = ui.allocate_exact_size(vec2(w, 36.0), if enabled { Sense::click_and_drag() } else { Sense::hover() });
+    let (rect, r) = ui.allocate_exact_size(vec2(w, 36.0), if enabled { Sense::click_and_drag() } else { Sense::hover() });
     let (lo, hi) = (*range.start(), *range.end());
     let before = *v;
     let rail = Rect::from_min_max(pos2(rect.left() + 6.0, rect.bottom() - 11.0), pos2(rect.right() - 6.0, rect.bottom() - 8.0));
@@ -169,10 +216,7 @@ pub fn slider(ui: &mut Ui, name: &str, hint: &str, v: &mut f32, range: std::ops:
     if r.has_focus() {
         p.circle_stroke(c, 9.0, Stroke::new(1.5, ACCENT));
     }
-    if !hint.is_empty() {
-        r = r.on_hover_text(hint);
-    }
-    let _ = r;
+    let _ = r.dica(hint);
     *v != before
 }
 
@@ -198,7 +242,7 @@ pub fn pick<T: PartialEq + Copy>(ui: &mut Ui, name: &str, v: &mut T, options: &[
 pub fn toggle_row(ui: &mut Ui, name: &str, hint: &str, v: &mut bool) -> bool {
     let mut c = false;
     ui.horizontal(|ui| {
-        ui.label(RichText::new(name).size(12.5)).on_hover_text(hint);
+        ui.label(RichText::new(name).size(12.5)).dica(hint);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| c = switch(ui, v, name).changed());
     });
     c
@@ -285,7 +329,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str, enabled: bool) -> Respon
     }
     draw_icon(ui.painter(), rect.center(), icon, if enabled { TEXT } else { MUTED.gamma_multiply(0.5) });
     focus_ring(ui, &r, rect, 6);
-    r.on_hover_text(name)
+    r.dica(name)
 }
 
 pub fn time(t: f64) -> String {
@@ -308,4 +352,45 @@ pub fn wait_text(secs: f32) -> String {
 pub fn num(v: f64) -> String {
     let t = format!("{v:.2}");
     t.trim_end_matches('0').trim_end_matches('.').replace('.', ",")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// O Craft Anything e os leitores de tela ligam a acessibilidade: a dica do controle não pode derrubar o programa.
+    #[test]
+    fn slider_hint_with_accessibility_on() {
+        const HINT: &str = "Mais qualidade, arquivo maior.";
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut v = 70.0;
+        let mut seen = false;
+        for frame in 0..40 {
+            let mut input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))), ..Default::default() };
+            input.time = Some(frame as f64 * 0.1);
+            // Passa por cima dos três controles e depois para no segundo.
+            let y = if frame < 10 { 10.0 + frame as f32 * 12.0 } else { 70.0 };
+            if frame <= 10 {
+                input.events.push(egui::Event::PointerMoved(pos2(620.0, y)));
+            }
+            let out = ctx.run_ui(input, |ui| {
+                egui::Panel::right("direita").exact_size(344.0).show(ui, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        egui::Frame::new().show(ui, |ui| {
+                            for i in 0..3 {
+                                slider(ui, &format!("Qualidade {i}"), HINT, &mut v, 10.0..=100.0, 70.0, true, |v| format!("{v:.0}"));
+                            }
+                        });
+                    });
+                });
+            });
+            let shown = out.shapes.iter().any(|c| matches!(&c.shape, egui::Shape::Text(t) if t.galley.job.text == HINT));
+            if frame < 14 {
+                assert!(!shown, "a dica só aparece depois que o ponteiro para (quadro {frame})");
+            }
+            seen |= shown;
+        }
+        assert!(seen, "a dica não apareceu");
+    }
 }

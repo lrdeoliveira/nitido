@@ -1,11 +1,11 @@
-; Instalador do Nítido para Windows 10 e 11 (64 bits). Monte com: makensis -DVERSAO=1.3.0 instalador.nsi
+; Instalador do Nítido para Windows 10 e 11 (64 bits). Monte com: makensis -DVERSAO=1.3.1 instalador.nsi
 ; Usa dist/windows/Nitido e dist/windows/vc_redist.x64.exe, criados por empacotar-outros.sh.
 Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
 
 !ifndef VERSAO
-  !define VERSAO "1.3.0"
+  !define VERSAO "1.3.1"
 !endif
 !define CHAVE "Software\Microsoft\Windows\CurrentVersion\Uninstall\Nitido"
 

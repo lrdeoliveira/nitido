@@ -9,8 +9,8 @@ Amplia até 8K, limpa ruído e compressão, estabiliza, desfaz borrão da câmer
 | Sistema | Baixe | Abra |
 | --- | --- | --- |
 | Mac (Apple Silicon) | `Nítido.app` | Arraste para Aplicativos. Precisa do FFmpeg (`brew install ffmpeg`) ou de `ffmpeg`, `ffprobe` e `ffplay` em `Nítido.app/Contents/Resources` |
-| Windows 10/11 64 bits | `Nitido-1.3.0-Windows-instalador.exe` ou o `.zip` portátil | O instalador cria os atalhos e instala o Visual C++ da Microsoft se faltar |
-| Linux 64 bits | `Nitido-1.3.0-x86_64.AppImage` ou o `.tar.gz` | Dê permissão de execução e abra. No `.tar.gz`, `./instalar.sh` põe no menu |
+| Windows 10/11 64 bits | `Nitido-1.3.1-Windows-instalador.exe` ou o `.zip` portátil | O instalador cria os atalhos e instala o Visual C++ da Microsoft se faltar |
+| Linux 64 bits | `Nitido-1.3.1-x86_64.AppImage` ou o `.tar.gz` | Dê permissão de execução e abra. No `.tar.gz`, `./instalar.sh` põe no menu |
 
 FFmpeg e a IA já vêm juntos no Windows e no Linux.
 
@@ -54,6 +54,8 @@ Depois escreva o pedido (ex.: "tire o ruído sem perder a pele e deixe em 4K") e
 - **IAs encontradas:** `nitido --detectar` lista o que a procura acha (com `*` a que seria escolhida sozinha).
 - **Assistente pelo terminal:** `nitido --ajustar vídeo "pedido"` usa a IA das preferências (ou a encontrada sozinha) e mostra o que mudou.
 - **Testar o assistente sem gastar:** `testes/assistente/testar.sh caminho/do/nitido vídeo.mp4` usa um servidor e programas falsos.
+- **Se o Nítido fechar sozinho:** o motivo fica em `erros.log`, na pasta de preferências. Mande esse arquivo junto com o relato.
+- **Acessibilidade:** as dicas dos controles são desenhadas pelo próprio Nítido e também vão para o leitor de tela. `NITIDO_ACESSIBILIDADE=1` liga a árvore de acessibilidade desde a abertura, para testar como fica com um leitor de tela ou outro programa lendo a janela.
 - **Diagnóstico:** `nitido --diagnostico` mostra onde estão o FFmpeg, a IA e os dados, quais placas a IA encontrou e se a placa passou na conferência contra o processador.
 
 ## Licenças

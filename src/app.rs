@@ -141,6 +141,8 @@ pub struct App {
     born: Instant,
     last_step: Instant,
     roll: Option<f32>,
+    /// Ponteiro simulado pelos passos de teste (`apontar=x,y`).
+    pointer: Option<egui::Pos2>,
     script: Vec<String>,
 }
 
@@ -172,6 +174,10 @@ fn picture_settings(s: &Settings) -> Settings {
 impl App {
     pub fn new(cc: &eframe::CreationContext, files: Vec<PathBuf>, shot: Option<PathBuf>, script: Vec<String>) -> Self {
         install(&cc.egui_ctx);
+        // Leitores de tela (e o Craft Anything) ligam a acessibilidade; NITIDO_ACESSIBILIDADE=1 liga para testar.
+        if std::env::var("NITIDO_ACESSIBILIDADE").is_ok_and(|v| v == "1") {
+            cc.egui_ctx.enable_accesskit();
+        }
         let ctx = cc.egui_ctx.clone();
         let (tx, rx) = mpsc::channel();
         let slot = Arc::new(Slot::default());
@@ -238,6 +244,7 @@ impl App {
             born: Instant::now(),
             last_step: Instant::now(),
             roll: None,
+            pointer: None,
             script,
         };
         app.import(files, &ctx);
@@ -765,8 +772,8 @@ impl App {
                     draw_icon(ui.painter(), close.center(), Icon::Close, if c.hovered() { TEXT } else { MUTED });
                 }
                 let rate = if m.info.bitrate > 0.0 { format!(" · {} Mb/s", num(m.info.bitrate / 1e6)) } else { String::new() };
-                let r = r.on_hover_text(format!("{}\n{} · {} qps{rate}", m.path.display(), m.info.codec.to_uppercase(), num(m.info.fps)));
-                if c.on_hover_text(format!("Tirar da lista (o arquivo continua no {})", os::NAME)).clicked() {
+                let r = r.dica(format!("{}\n{} · {} qps{rate}", m.path.display(), m.info.codec.to_uppercase(), num(m.info.fps)));
+                if c.dica(format!("Tirar da lista (o arquivo continua no {})", os::NAME)).clicked() {
                     drop_it = Some(m.id);
                 } else if r.clicked() {
                     pick = Some(m.id);
@@ -1079,7 +1086,7 @@ impl App {
                     if ui.add(egui::Button::new("Cancelar prévia").min_size(vec2(150.0, 28.0))).clicked() {
                         self.rendering.as_ref().unwrap().1.cancel.store(true, Relaxed);
                     }
-                } else if ui.add(egui::Button::new(RichText::new("Processar prévia").color(TEXT)).stroke(Stroke::new(1.0, ACCENT)).min_size(vec2(150.0, 28.0))).on_hover_text(format!("Processa alguns segundos a partir do cursor, com todos os ajustes, e toca ({}P)", os::CMD)).clicked() {
+                } else if ui.add(egui::Button::new(RichText::new("Processar prévia").color(TEXT)).stroke(Stroke::new(1.0, ACCENT)).min_size(vec2(150.0, 28.0))).dica(format!("Processa alguns segundos a partir do cursor, com todos os ajustes, e toca ({}P)", os::CMD)).clicked() {
                     self.render_clip(&ctx);
                 }
                 let secs = &mut self.prefs.preview_secs;
@@ -1134,7 +1141,7 @@ impl App {
             let h = Rect::from_center_size(pos2(at + if end { 3.0 } else { -3.0 }, bar.center().y), vec2(8.0, bar.height() + 3.0));
             p.rect_filled(h, CornerRadius::same(3), ACCENT);
             p.vline(h.center().x, h.center().y - 7.0..=h.center().y + 7.0, Stroke::new(1.5, ON_ACCENT));
-            let hr = ui.interact(h.expand(3.0), Id::unique(("alça", end)), Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal).on_hover_text(if end { "Fim do trecho (O)" } else { "Começo do trecho (I)" });
+            let hr = ui.interact(h.expand(3.0), Id::unique(("alça", end)), Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal).dica(if end { "Fim do trecho (O)" } else { "Começo do trecho (I)" });
             if let Some(q) = hr.interact_pointer_pos().filter(|_| hr.dragged()) {
                 on_handle = true;
                 let t = t_at(q.x);
@@ -1243,7 +1250,7 @@ impl App {
         let (mut ask, mut search) = (false, false);
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(heading("Assistente de IA")).on_hover_text("Uma IA olha três quadros do vídeo e escolhe os ajustes pelo seu pedido.");
+                ui.label(heading("Assistente de IA")).dica("Uma IA olha três quadros do vídeo e escolhe os ajustes pelo seu pedido.");
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.small_button("Configurar").clicked() {
                         self.helper.show = true;
@@ -1271,7 +1278,7 @@ impl App {
                             for f in &list {
                                 let color = if f.provider.cost().paid { ACCENT } else { GOOD };
                                 let text = RichText::new(f.provider.label()).color(color);
-                                if ui.selectable_label(f.provider == now, text).on_hover_text(&f.detail).clicked() {
+                                if ui.selectable_label(f.provider == now, text).dica(&f.detail).clicked() {
                                     cfg.use_found(f);
                                     cfg.chosen = true;
                                 }
@@ -1307,7 +1314,7 @@ impl App {
                     ui.spinner();
                 }
                 if let Some((who, _, before)) = &self.helper.last {
-                    if Some(*who) == id && !busy && ui.button("Desfazer").on_hover_text("Volta aos ajustes de antes do pedido.").clicked() {
+                    if Some(*who) == id && !busy && ui.button("Desfazer").dica("Volta aos ajustes de antes do pedido.").clicked() {
                         *s = before.clone();
                         self.helper.last = None;
                     }
@@ -1344,7 +1351,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(heading("Preset"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add(egui::Button::new(RichText::new("Salvar").size(12.5))).on_hover_text("Guardar estes ajustes com um nome").clicked() {
+                if ui.add(egui::Button::new(RichText::new("Salvar").size(12.5))).dica("Guardar estes ajustes com um nome").clicked() {
                     self.naming = Some(String::new());
                 }
                 egui::ComboBox::from_id_salt("preset").width(ui.available_width() - 4.0).height(420.0).selected_text(egui::WidgetText::from(shown)).truncate().show_ui(ui, |ui| {
@@ -1564,7 +1571,7 @@ impl App {
             for f in &self.helper.found {
                 ui.horizontal(|ui| {
                     let color = if !f.usable { MUTED } else if f.provider.cost().paid { ACCENT } else { GOOD };
-                    ui.label(RichText::new(f.provider.label()).size(12.5).color(color)).on_hover_text(&f.detail);
+                    ui.label(RichText::new(f.provider.label()).size(12.5).color(color)).dica(&f.detail);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let on = self.prefs.assistant.provider == f.provider;
                         if f.usable && ui.add_enabled(!on, egui::Button::new(if on { "Em uso" } else { "Usar" }).small()).clicked() {
@@ -1619,7 +1626,7 @@ impl App {
                 ui.label(RichText::new("Modelo").size(12.5));
                 let hint = if p.is_cli() { "o padrão da sua conta" } else if p == Provider::Anthropic { "ex.: claude-opus-5-5" } else { "escolha na lista" };
                 ui.add(egui::TextEdit::singleline(&mut cfg.model).desired_width(220.0).hint_text(hint));
-                if !p.is_cli() && ui.add_enabled(!self.helper.fetching, egui::Button::new("Buscar modelos")).on_hover_text("Lista os modelos da sua conta. Não gasta crédito.").clicked() {
+                if !p.is_cli() && ui.add_enabled(!self.helper.fetching, egui::Button::new("Buscar modelos")).dica("Lista os modelos da sua conta. Não gasta crédito.").clicked() {
                     fetch = true;
                 }
             });
@@ -1793,6 +1800,9 @@ impl App {
             }
             "preferencias" => self.show_prefs = true,
             "rolar" => self.roll = v.parse().ok(),
+            "apontar" => {
+                self.pointer = v.split_once(',').and_then(|(x, y)| Some(egui::pos2(x.parse().ok()?, y.parse().ok()?)));
+            }
             "creditos" => {
                 self.show_credits = true;
                 self.credits_search = v.into();
@@ -1841,6 +1851,12 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if let Some(p) = self.pointer.take() {
+            raw.events.push(egui::Event::PointerMoved(p));
+        }
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.messages(ctx);
         if self.prefs.open_when_done {
@@ -1954,7 +1970,7 @@ fn open(f: &Path, seq: bool, reveal: bool) {
 fn section(ui: &mut Ui, title: &str, hint: &str, on: &mut bool, body: impl FnOnce(&mut Ui)) {
     card(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(heading(title)).on_hover_text(hint);
+            ui.label(heading(title)).dica(hint);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| switch(ui, on, title));
         });
         if *on {
